@@ -23,13 +23,19 @@ attribute vec2 position;
 varying vec2 vUv;
 void main(){ vUv = uv; gl_Position = vec4(position, 0.0, 1.0); }`;
 
+let glOk: boolean | null = null;
+/** Probed once per page; the probe context is released straight away. */
 export function webglAvailable() {
+  if (glOk !== null) return glOk;
   try {
     const c = document.createElement("canvas");
-    return !!(c.getContext("webgl2") || c.getContext("webgl"));
+    const gl = (c.getContext("webgl2") || c.getContext("webgl")) as WebGLRenderingContext | null;
+    glOk = !!gl;
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
   } catch {
-    return false;
+    glOk = false;
   }
+  return glOk;
 }
 
 export function createFullscreen(opts: { canvas?: HTMLCanvasElement; fragment: string; uniforms: Record<string, { value: unknown }>; dpr?: number; alpha?: boolean; premultipliedAlpha?: boolean }) {

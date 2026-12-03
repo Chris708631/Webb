@@ -41,6 +41,12 @@ export function Hero() {
   const flash = useRef<HTMLDivElement>(null);
   const skip = useRef<HTMLButtonElement>(null);
 
+  // an error before hydration has no React listener yet: check once on mount
+  useEffect(() => {
+    const i = img.current;
+    if (i && i.complete && i.naturalWidth === 0) i.style.visibility = "hidden";
+  }, []);
+
   useEffect(() => {
     registerGsap();
     if (prefersReducedMotion() || !section.current) return; // static hero: CSS (html:not(.js-motion)) does the rest
@@ -177,6 +183,7 @@ export function Hero() {
                 height={hero.desktop.height}
                 fetchPriority="high"
                 decoding="async"
+                onError={hideBroken}
               />
             </picture>
             {hero.video && <HeroVideo ref={video} />}
@@ -237,6 +244,9 @@ export function Hero() {
 }
 
 /** Optional emerge clip (only when the pipeline found source/hero/hero.mp4): plays once, holds its last frame. */
+/** A missing or broken still never shows the browser's broken-image icon: the ink ground stays. */
+function hideBroken(e: React.SyntheticEvent<HTMLImageElement>) { e.currentTarget.style.visibility = "hidden"; }
+
 function HeroVideo({ ref }: { ref: React.Ref<HTMLVideoElement> }) {
   const v = hero.video!;
   const inner = useRef<HTMLVideoElement>(null);
@@ -244,9 +254,12 @@ function HeroVideo({ ref }: { ref: React.Ref<HTMLVideoElement> }) {
     const el = inner.current!;
     const set = window.matchMedia(MOBILE_MQ).matches ? v.mobile : v.desktop;
     const canWebm = el.canPlayType("video/webm") !== "";
+    // poster = the still for this crop (the mobile one on mobile), set with the source
+    const still = window.matchMedia(MOBILE_MQ).matches ? hero.mobile : hero.desktop;
+    el.poster = `${still.path}-${still.widths[0]}.webp`;
     el.src = canWebm ? set.webm : set.mp4;
     if (typeof ref === "function") ref(el);
     else if (ref) (ref as React.RefObject<HTMLVideoElement | null>).current = el;
   }, [v, ref]);
-  return <video ref={inner} className="hero__video" muted playsInline preload="auto" poster={`${hero.desktop.path}-${hero.desktop.widths[0]}.webp`} />;
+  return <video ref={inner} className="hero__video" muted playsInline preload="auto" />;
 }

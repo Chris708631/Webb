@@ -41,7 +41,13 @@ const float W = 1.6; // p-space -> world at z = 0 (camera z = 4, focal 2.5)
 float smin(float a, float b, float k){ float h = clamp(0.5 + 0.5*(b-a)/k, 0.0, 1.0); return mix(b, a, h) - k*h*(1.0-h); }
 float smax(float a, float b, float k){ return -smin(-a, -b, k); }
 float sdBox2(vec2 p, vec2 b){ vec2 d = abs(p) - b; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
-float keep(float d, vec3 q, vec4 k){ return k.z > 0.0 ? smax(d, -sdBox2(q.xy - k.xy, k.zw), uKeepK) : d; }
+// keep-out in screen space: a box in the z = 0 plane extended along the camera rays (a frustum), so parts of
+// the blob nearer the camera can't appear over the box through perspective
+float keep(float d, vec3 q, vec4 k){
+  if (k.z <= 0.0) return d;
+  float persp = 4.0 / (4.0 - q.z);
+  return smax(d, -sdBox2(q.xy * persp - k.xy, k.zw) / persp, uKeepK);
+}
 
 float map(vec3 q){
   float t = uTime, s = uScale;
@@ -114,22 +120,27 @@ void main(){
   }
   vec3 pos = ro + rd * t;
   vec3 n = normalAt(pos);
+  // inside the silhouette, alpha continues the distance ramp (0.5 on the edge -> 1 one ramp inside), so
+  // the bilinear upsample in the composite gives a smooth edge instead of render-target stair steps.
+  // Distance to the silhouette from the facing ratio f: for a local radius R it is ~ R f^2 / 2.
+  float f = max(dot(n, -rd), 0.0);
+  float inside = 0.5 + 0.5 * smoothstep(0.0, uRamp, 0.25 * uScale * f * f);
   vec3 r = reflect(rd, n);
   float fres = 0.05 + 0.95 * pow(1.0 - max(dot(n, -rd), 0.0), 5.0);
   vec3 col = vec3(0.012, 0.012, 0.011) + env(r) * mix(0.09, 0.9, fres);
   col += vec3(0.0, 0.012, 0.006) * (1.0 - fres);
   col = col / (1.0 + col * 0.25);
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(col, inside);
 }`;
 
 const COMP_FRAG = /* glsl */ `
 precision highp float;
 uniform sampler2D tBlob;
-uniform sampler2D tText;
+uniform sampler2D tText;  // crisp glyphs (alpha), cropped to uTitle, up to 3x device pixels
+uniform sampler2D tHalo;  // the same glyphs dilated + blurred on the CPU (alpha): a smooth 12-20px falloff
 uniform vec3 uBone;
 uniform vec3 uInk;
-uniform vec4 uTitle;   // uv rect of the title (+ halo): x0, y0, x1, y1
-uniform vec2 uHalo;    // uv offset of the halo radius
+uniform vec4 uTitle;   // uv rect of the cropped title textures: x0, y0, x1, y1
 uniform float uText;   // 1 once GL owns the headline
 uniform float uShow;   // QA: 0 hides the glyphs but keeps the background exactly as it is behind them
 uniform float uSharp;  // half-width of the silhouette edge in alpha units
@@ -141,34 +152,47 @@ void main(){
   vec3 blob = b.rgb;
   float t = 0.0;
   if (uText > 0.5 && vUv.x > uTitle.x && vUv.y > uTitle.y && vUv.x < uTitle.z && vUv.y < uTitle.w){
-    t = texture2D(tText, vUv).a;
-    // nearest text within the halo: hold the blob's reflections dark there (luminance <= 0.1 => bone >= 5.8:1)
-    float n = t;
-    vec2 hx = vec2(uHalo.x, 0.0), hy = vec2(0.0, uHalo.y), hd = uHalo * 0.7071;
-    n = max(n, texture2D(tText, vUv + hx).a); n = max(n, texture2D(tText, vUv - hx).a);
-    n = max(n, texture2D(tText, vUv + hy).a); n = max(n, texture2D(tText, vUv - hy).a);
-    n = max(n, texture2D(tText, vUv + hd).a); n = max(n, texture2D(tText, vUv - hd).a);
-    n = max(n, texture2D(tText, vUv + vec2(hd.x, -hd.y)).a); n = max(n, texture2D(tText, vUv + vec2(-hd.x, hd.y)).a);
+    vec2 tuv = (vUv - uTitle.xy) / (uTitle.zw - uTitle.xy);
+    t = texture2D(tText, tuv).a;
+    // near the letters, hold the blob's reflections dark (luminance <= 0.1 => bone >= 5.8:1), fading out
+    // smoothly with the precomputed halo: no outlines, no glyph-shaped edges
+    float n = smoothstep(0.04, 0.35, texture2D(tHalo, tuv).a);
     float L = dot(pow(max(blob, vec3(0.0)), vec3(2.2)), LW);
     float k = L > 0.1 ? pow(0.1 / L, 1.0 / 2.2) : 1.0;
-    blob *= mix(1.0, k, smoothstep(0.0, 0.2, n));
+    blob *= mix(1.0, k, n);
   }
   vec3 bg = mix(uBone, blob, a);
-  vec3 tc = a > 0.5 ? uBone : uInk;
+  // text colour flips exactly at the silhouette (a hard switch keeps full contrast right up to the edge;
+  // the edge itself is smooth because the blob alpha is a distance ramp)
+  vec3 tc = b.a > 0.5 ? uBone : uInk;
   gl_FragColor = vec4(mix(bg, tc, t * uShow), 1.0);
 }`;
+
+/** clear space kept between the blob and the eyebrow / note (button: +8), CSS px */
+const KEEP_MARGIN = 28;
+/** smoothing of the keep-out (smooth max eats up to a quarter of this from the margin) */
+const KEEP_SOFT = 16;
+/** halo around the glyphs: dilation + blur (CSS px), computed at HALO_SCALE px per CSS px */
+const HALO_DILATE = 5;
+const HALO_BLUR = 10;
+const HALO_SCALE = 0.5;
 
 const hex = (h: string) => { const n = parseInt(h.replace("#", ""), 16); return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; };
 const stretchKeyword = (v: string) => { const n = parseFloat(v) || 100; return n >= 125 ? "expanded" : n >= 112.5 ? "semi-expanded" : n <= 87.5 ? "semi-condensed" : "normal"; };
 
-/** Draws every glyph of `title` at its DOM position into `cv` (device pixels), white on transparent. */
-function drawTitle(cv: HTMLCanvasElement, title: HTMLElement, host: DOMRect, dpr: number) {
-  cv.width = Math.max(1, Math.round(host.width * dpr));
-  cv.height = Math.max(1, Math.round(host.height * dpr));
+type Crop = { left: number; top: number; width: number; height: number }; // client px
+
+/** Draws every glyph of `title` at its DOM position, relative to `crop`, into `cv` at `scale` px per CSS px,
+ *  white on transparent. `dilate` (CSS px) also strokes each glyph, to grow it for the halo. */
+function drawTitle(cv: HTMLCanvasElement, title: HTMLElement, crop: Crop, scale: number, dilate = 0) {
+  cv.width = Math.max(1, Math.round(crop.width * scale));
+  cv.height = Math.max(1, Math.round(crop.height * scale));
   const ctx = cv.getContext("2d")!;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, host.width, host.height);
-  ctx.fillStyle = "#fff";
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.clearRect(0, 0, crop.width, crop.height);
+  ctx.fillStyle = ctx.strokeStyle = "#fff";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = dilate * 2;
   ctx.textBaseline = "alphabetic";
   const range = document.createRange();
   const walker = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
@@ -190,11 +214,57 @@ function drawTitle(cv: HTMLCanvasElement, title: HTMLElement, host: DOMRect, dpr
       range.setEnd(node, i + 1);
       const r = range.getClientRects()[0];
       if (!r) continue;
-      const baseline = r.top - host.top + (r.height - (asc + desc)) / 2 + asc;
-      ctx.fillText(upper ? ch.toUpperCase() : ch, r.left - host.left, baseline);
+      const g = upper ? ch.toUpperCase() : ch;
+      const x = r.left - crop.left, y = r.top - crop.top + (r.height - (asc + desc)) / 2 + asc;
+      ctx.fillText(g, x, y);
+      if (dilate > 0) ctx.strokeText(g, x, y);
     }
   }
 }
+
+/** In-place separable box blur of the alpha channel, `passes` times (3 passes ~ a Gaussian). */
+function blurAlpha(cv: HTMLCanvasElement, radius: number, passes = 3) {
+  const w = cv.width, h = cv.height, r = Math.max(1, Math.round(radius));
+  const ctx = cv.getContext("2d")!;
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  const a = new Float32Array(w * h), tmp = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) a[i] = d[i * 4 + 3];
+  const norm = 1 / (2 * r + 1);
+  for (let p = 0; p < passes; p++) {
+    for (let y = 0; y < h; y++) {
+      let acc = 0;
+      for (let k = -r; k <= r; k++) acc += a[y * w + Math.min(w - 1, Math.max(0, k))];
+      for (let x = 0; x < w; x++) {
+        tmp[y * w + x] = acc * norm;
+        acc += a[y * w + Math.min(w - 1, x + r + 1)] - a[y * w + Math.max(0, x - r)];
+      }
+    }
+    for (let x = 0; x < w; x++) {
+      let acc = 0;
+      for (let k = -r; k <= r; k++) acc += tmp[Math.min(h - 1, Math.max(0, k)) * w + x];
+      for (let y = 0; y < h; y++) {
+        a[y * w + x] = acc * norm;
+        acc += tmp[Math.min(h - 1, y + r + 1) * w + x] - tmp[Math.max(0, y - r) * w + x];
+      }
+    }
+  }
+  for (let i = 0; i < w * h; i++) { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = 255; d[i * 4 + 3] = a[i]; }
+  ctx.putImageData(img, 0, 0);
+}
+
+/** Layout box of `node` relative to `host`, ignoring CSS transforms (reveal offsets, magnetic pull). */
+function layoutBox(node: HTMLElement, host: HTMLElement) {
+  let x = 0, y = 0;
+  for (let n: HTMLElement | null = node; n && n !== host; n = n.offsetParent as HTMLElement | null) {
+    x += n.offsetLeft; y += n.offsetTop;
+    if (n.offsetParent === null) return null;
+  }
+  return { x, y, w: node.offsetWidth, h: node.offsetHeight };
+}
+
+/** QA hooks (coverage readback, freeze, text toggle) exist only in development or with ?qa in the URL. */
+const qaEnabled = () => process.env.NODE_ENV !== "production" || new URLSearchParams(window.location.search).has("qa");
 
 export function BookCta() {
   const section = useRef<HTMLElement>(null);
@@ -236,7 +306,8 @@ export function BookCta() {
     const onMove = (e: PointerEvent) => {
       const r = b.getBoundingClientRect();
       const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
-      if (Math.hypot(dx, dy) < Math.max(r.width, 220)) { bx(dx * 0.22); by(dy * 0.3); } else { bx(0); by(0); }
+      // a small pull only: the button must never travel over the headline
+      if (Math.hypot(dx, dy) < r.width) { bx(gsap.utils.clamp(-14, 14, dx * 0.12)); by(gsap.utils.clamp(-8, 8, dy * 0.15)); } else { bx(0); by(0); }
     };
     const onLeave = () => { bx(0); by(0); };
     el.addEventListener("pointermove", onMove);
@@ -247,6 +318,8 @@ export function BookCta() {
   // ---------- WebGL: blob + headline ----------
   useEffect(() => {
     if (!near || !revealed || prefersReducedMotion() || !webglAvailable()) return;
+    // forced colours (high contrast): the DOM title, in system colours, is the only correct rendering
+    if (window.matchMedia("(forced-colors: active)").matches) return;
     const el = section.current!;
     const fine = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
     const rootStyle = getComputedStyle(document.documentElement);
@@ -265,8 +338,13 @@ export function BookCta() {
     const tri = new Triangle(gl);
     const tri2 = new Triangle(gl);
     const rt = new RenderTarget(gl, { width: 2, height: 2, depth: false });
+    const texOpts = { generateMipmaps: false, minFilter: gl.LINEAR, magFilter: gl.LINEAR, wrapS: gl.CLAMP_TO_EDGE, wrapT: gl.CLAMP_TO_EDGE };
     const textCanvas = document.createElement("canvas");
-    const textTex = new Texture(gl, { image: textCanvas, generateMipmaps: false, minFilter: gl.LINEAR, magFilter: gl.LINEAR, wrapS: gl.CLAMP_TO_EDGE, wrapT: gl.CLAMP_TO_EDGE });
+    const haloCanvas = document.createElement("canvas");
+    const textTex = new Texture(gl, { image: textCanvas, ...texOpts });
+    const haloTex = new Texture(gl, { image: haloCanvas, ...texOpts });
+    // the glyphs are crisper than the blob: up to 3x for the text texture alone
+    const textScale = Math.min(window.devicePixelRatio || 1, 3);
     const keep0 = [0, 0, 0, 0], keep1 = [0, 0, 0, 0], keep2 = [0, 0, 0, 0];
     const blobProg = new Program(gl, {
       vertex: FULLSCREEN_VERT, fragment: BLOB_FRAG, transparent: false, depthTest: false, depthWrite: false,
@@ -279,8 +357,8 @@ export function BookCta() {
     const compProg = new Program(gl, {
       vertex: FULLSCREEN_VERT, fragment: COMP_FRAG, transparent: false, depthTest: false, depthWrite: false,
       uniforms: {
-        tBlob: { value: rt.texture }, tText: { value: textTex }, uBone: { value: bone }, uInk: { value: ink },
-        uTitle: { value: [0, 0, 0, 0] }, uHalo: { value: [0, 0] }, uText: { value: 0 }, uShow: { value: 1 }, uSharp: { value: 0.12 },
+        tBlob: { value: rt.texture }, tText: { value: textTex }, tHalo: { value: haloTex }, uBone: { value: bone }, uInk: { value: ink },
+        uTitle: { value: [0, 0, 0, 0] }, uText: { value: 0 }, uShow: { value: 1 }, uSharp: { value: 0.12 },
       },
     });
     const blobMesh = new Mesh(gl, { geometry: tri, program: blobProg });
@@ -293,11 +371,16 @@ export function BookCta() {
     const T = { x: 0, y: 0, w: 1, h: 1 }; // title rect
     const rest = { x: 0, y: 0 };
     let s = 1, stretch = 1;
-    const box = (r: DOMRect, host: DOMRect, margin: number, out: number[]) => {
-      const [cx, cy] = toP(r.left - host.left + r.width / 2, r.top - host.top + r.height / 2);
+    // keep-out boxes, from layout boxes (no transforms); the button's magnetic offset is added per frame
+    const box = (node: HTMLElement, margin: number, out: number[]) => {
+      const r = layoutBox(node, el);
+      if (!r) { out[2] = 0; return; }
+      const [cx, cy] = toP(r.x + r.w / 2, r.y + r.h / 2);
       out[0] = cx * 1.6; out[1] = cy * 1.6;
-      out[2] = pxToWorld(r.width / 2 + margin); out[3] = pxToWorld(r.height / 2 + margin);
+      out[2] = pxToWorld(r.w / 2 + margin); out[3] = pxToWorld(r.h / 2 + margin);
     };
+    const btnBase = [0, 0];
+    let crop: Crop = { left: 0, top: 0, width: 1, height: 1 }; // section-relative
     let textReady = false;
     const layout = () => {
       const host = el.getBoundingClientRect();
@@ -308,7 +391,7 @@ export function BookCta() {
       rt.setSize(Math.max(2, Math.round(W * rs)), Math.max(2, Math.round(H * rs)));
       blobProg.uniforms.uAspect.value = W / H;
       blobProg.uniforms.uRamp.value = pxToWorld(2 / rs); // 2 render-target texels
-      blobProg.uniforms.uKeepK.value = pxToWorld(40);
+      blobProg.uniforms.uKeepK.value = pxToWorld(KEEP_SOFT);
       const tr = title.current!.getBoundingClientRect();
       T.x = tr.left - host.left; T.y = tr.top - host.top; T.w = tr.width; T.h = tr.height;
       [rest.x, rest.y] = toP(T.x + T.w / 2, T.y + T.h / 2);
@@ -317,22 +400,30 @@ export function BookCta() {
       s = (0.68 * T.h) / (0.8 * 0.3125 * H);
       const halfW = (0.52 * T.w) / (0.3125 * H);
       stretch = Math.min(2.8, Math.max(1, (halfW / s - 0.46) / 0.62));
-      box(eyebrow.current!.getBoundingClientRect(), host, 10, keep0);
-      box(btn.current!.getBoundingClientRect(), host, 28, keep1);
-      box(note.current!.getBoundingClientRect(), host, 14, keep2);
-      const halo = 5;
-      // generous padding: italic overhangs and descenders reach well outside the line boxes
-      const pad = Math.max(24, parseFloat(getComputedStyle(title.current!).fontSize) * 0.4);
-      compProg.uniforms.uTitle.value = [(T.x - pad) / W, 1 - (T.y + T.h + pad) / H, (T.x + T.w + pad) / W, 1 - (T.y - pad) / H];
-      compProg.uniforms.uHalo.value = [halo / W, halo / H];
+      box(eyebrow.current!, KEEP_MARGIN, keep0);
+      box(btn.current!, KEEP_MARGIN + 8, keep1);
+      box(note.current!, KEEP_MARGIN, keep2);
+      btnBase[0] = keep1[0]; btnBase[1] = keep1[1];
+      // generous padding: italic overhangs and descenders reach well outside the line boxes, plus the halo
+      const pad = Math.max(24, parseFloat(getComputedStyle(title.current!).fontSize) * 0.4) + HALO_DILATE + HALO_BLUR * 2;
+      const x0 = Math.max(0, T.x - pad), y0 = Math.max(0, T.y - pad);
+      const x1 = Math.min(W, T.x + T.w + pad), y1 = Math.min(H, T.y + T.h + pad);
+      crop = { left: x0, top: y0, width: x1 - x0, height: y1 - y0 };
+      compProg.uniforms.uTitle.value = [x0 / W, 1 - y1 / H, x1 / W, 1 - y0 / H];
       compProg.uniforms.uSharp.value = 0.12;
       if (textReady) redrawText(host);
       if (!pointerInside) { target.x = rest.x; target.y = rest.y; }
     };
     const redrawText = (host = el.getBoundingClientRect()) => {
-      drawTitle(textCanvas, title.current!, host, renderer.dpr);
+      const c = { ...crop, left: host.left + crop.left, top: host.top + crop.top }; // to client px
+      drawTitle(textCanvas, title.current!, c, textScale);
+      // halo: the glyphs grown by HALO_DILATE and blurred (~HALO_BLUR px), at half CSS resolution
+      drawTitle(haloCanvas, title.current!, c, HALO_SCALE, HALO_DILATE);
+      blurAlpha(haloCanvas, HALO_BLUR * HALO_SCALE / 1.7);
       textTex.image = textCanvas;
       textTex.needsUpdate = true;
+      haloTex.image = haloCanvas;
+      haloTex.needsUpdate = true;
     };
 
     // ---------- motion state ----------
@@ -386,6 +477,9 @@ export function BookCta() {
       lobe.y += (lobeT.y - lobe.y) * 0.12;
       pull += (pullT - pull) * 0.05;
       const u = blobProg.uniforms;
+      // the magnetic button moves by transform: move its keep-out box with it (no layout read)
+      keep1[0] = btnBase[0] + pxToWorld(Number(gsap.getProperty(btn.current!, "x")) || 0);
+      keep1[1] = btnBase[1] - pxToWorld(Number(gsap.getProperty(btn.current!, "y")) || 0);
       const sc = s * appear.v;
       const reach = 1.25 * 2.5 * sc;
       const dx = (lobe.x - cur.x) * 1.6, dy = (lobe.y - cur.y) * 1.6;
@@ -411,7 +505,7 @@ export function BookCta() {
     const offVis = observeVisibility(el, (v) => (visible = v), "0px");
 
     // QA hook: share of the headline box covered by the blob (render-target readback)
-    const qa = (app as unknown as { qa?: Record<string, () => unknown> }).qa ??= {};
+    const qa: Record<string, () => unknown> = qaEnabled() ? ((app as unknown as { qa?: Record<string, () => unknown> }).qa ??= {}) : {};
     qa.ctaCoverage = () => {
       const w = rt.width, h = rt.height;
       const px = new Uint8Array(w * h * 4);
@@ -453,7 +547,7 @@ export function BookCta() {
       el.removeEventListener("pointerleave", onLeave);
       el.classList.remove("is-gl");
       delete qa.ctaCoverage; delete qa.ctaFreeze; delete qa.ctaText;
-      disposeGl(gl, { textures: [textTex], targets: [rt], programs: [blobProg, compProg], meshes: [blobMesh, compMesh] });
+      disposeGl(gl, { textures: [textTex, haloTex], targets: [rt], programs: [blobProg, compProg], meshes: [blobMesh, compMesh] });
       cv.remove();
     };
   }, [near, revealed]);

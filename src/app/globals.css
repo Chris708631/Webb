@@ -342,7 +342,7 @@ html.menu-open { overflow: hidden; }
 .js-motion.intro-go .hero__fade-in, .js-motion.intro-go .hero__skip-in { animation: hero-fade 0.9s cubic-bezier(0.16,1,0.3,1) 0.7s both; }
 .js-motion.intro-go .hero__ctas .hero__fade-in:nth-child(2) { animation-delay: 0.78s; }
 .js-motion.intro-go .hero__skip-in { animation-delay: 0.9s; }
-.js-motion.intro-go .header { animation: header-drop 1s cubic-bezier(0.16,1,0.3,1) 0.25s both; }
+.js-motion.intro-go .header__bar { animation: header-drop 1s cubic-bezier(0.16,1,0.3,1) 0.25s both; }
 .loader { transition: opacity 0.3s cubic-bezier(0.65,0,0.35,1); }
 .loader--out { opacity: 0; }
 
@@ -532,6 +532,11 @@ html:not(.js-motion) .hero__panel { position: relative; inset: auto; visibility:
 .cta__title { font-size: clamp(3rem, 9vw, 10.5rem); max-width: 12ch; color: var(--ink); }
 .cta__title .t-serif { display: block; }
 .cta.is-gl .cta__title, .cta.is-gl .cta__title * { color: transparent; }
+/* Windows High Contrast etc.: never hand the title to WebGL (BookCta also skips it); system colours win */
+@media (forced-colors: active) {
+  .cta__canvas { display: none; }
+  .cta.is-gl .cta__title, .cta.is-gl .cta__title * { color: CanvasText; }
+}
 .cta.is-gl .cta__title::selection, .cta.is-gl .cta__title *::selection { color: transparent; background: color-mix(in srgb, var(--green) 35%, transparent); }
 @media (max-aspect-ratio: 1/1) {
   .cta { align-items: end; }
@@ -548,6 +553,12 @@ html:not(.js-motion) .hero__panel { position: relative; inset: auto; visibility:
 .footer__top { row-gap: 2.4rem; }
 .footer__col { grid-column: span 3; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .footer__col p { margin: 0; }
+/* every footer link / button: at least a 24px tall target, never wider than its column */
+.footer__col a, .footer__col button { min-height: 24px; display: inline-flex; align-items: center; max-width: 100%; overflow-wrap: anywhere; }
+/* tablet / small laptop: four columns are too narrow for the email, use two rows of two */
+@media (min-width: 768px) and (max-width: 1199px) {
+  .footer__col { grid-column: span 6; }
+}
 .footer__col--end { align-items: flex-end; }
 .footer__legal { margin-top: 5rem; }
 .footer__legal p { grid-column: span 6; margin: 0; }

@@ -31,16 +31,18 @@ export function Header() {
     const triggers: ScrollTrigger[] = [];
 
     // solid once the pinned hero has finished (hero-end cached on every refresh)
-    triggers.push(ScrollTrigger.create({
+    const solidT = ScrollTrigger.create({
       start: () => Math.max(80, heroEndY() - 2),
       end: "max",
       onToggle: (self) => setSolid(self.isActive),
-    }));
+    });
+    triggers.push(solidT);
 
     // light/dark: which [data-theme="dark"] section sits under the header line
     const darkActive = new Set<Element>();
+    const darkTs: ScrollTrigger[] = [];
     document.querySelectorAll('main > [data-theme="dark"]').forEach((el) => {
-      triggers.push(ScrollTrigger.create({
+      darkTs.push(ScrollTrigger.create({
         trigger: el,
         start: () => `top ${band()}px`,
         end: () => `bottom ${band()}px`,
@@ -50,26 +52,41 @@ export function Header() {
         },
       }));
     });
+    triggers.push(...darkTs);
 
     // current section for aria-current (Work = from the opened shutter to the end of the reel)
     const reel = document.querySelector(".work");
+    const navTs: [string, ScrollTrigger][] = [];
     config.nav.forEach((n) => {
       const target = n.href === "#work" ? reel : document.querySelector(n.href);
       if (!target) return;
-      triggers.push(ScrollTrigger.create({
+      navTs.push([n.href, ScrollTrigger.create({
         trigger: target,
         start: n.href === "#work" ? () => heroEndY() - window.innerHeight * 0.25 : "top 50%",
         end: "bottom 50%",
         onToggle: (self) => setCurrent((c) => (self.isActive ? n.href : c === n.href ? null : c)),
-      }));
+      })]);
     });
+    triggers.push(...navTs.map(([, t]) => t));
+
+    // a refresh (resize, orientation change, content swap) moves the boundaries without crossing
+    // them, so onToggle never fires: re-derive every state from the triggers' cached isActive
+    const sync = () => {
+      setSolid(solidT.isActive);
+      darkActive.clear();
+      darkTs.forEach((t) => { if (t.isActive) darkActive.add(t.trigger!); });
+      setDark(darkActive.size > 0);
+      const active = navTs.filter(([, t]) => t.isActive).pop();
+      setCurrent(active ? active[0] : null);
+    };
+    ScrollTrigger.addEventListener("refresh", sync);
 
     // page progress hairline
     const setX = gsap.quickSetter(progress.current, "scaleX");
     triggers.push(ScrollTrigger.create({ start: 0, end: "max", onUpdate: (self) => setX(self.progress) }));
 
     // the intro (drop-in) is CSS: html.intro-go in globals.css
-    return () => { triggers.forEach((t) => t.kill()); };
+    return () => { ScrollTrigger.removeEventListener("refresh", sync); triggers.forEach((t) => t.kill()); };
   }, []);
 
   // ---------- mobile menu: modal dialog ----------
