@@ -243,10 +243,10 @@ export function Hero() {
   );
 }
 
-/** Optional emerge clip (only when the pipeline found source/hero/hero.mp4): plays once, holds its last frame. */
 /** A missing or broken still never shows the browser's broken-image icon: the ink ground stays. */
 function hideBroken(e: React.SyntheticEvent<HTMLImageElement>) { e.currentTarget.style.visibility = "hidden"; }
 
+/** Optional emerge clip (only when the pipeline found source/hero/hero.mp4): plays once, holds its last frame. */
 function HeroVideo({ ref }: { ref: React.Ref<HTMLVideoElement> }) {
   const v = hero.video!;
   const inner = useRef<HTMLVideoElement>(null);

@@ -162,9 +162,9 @@ void main(){
     blob *= mix(1.0, k, n);
   }
   vec3 bg = mix(uBone, blob, a);
-  // text colour flips exactly at the silhouette (a hard switch keeps full contrast right up to the edge;
-  // the edge itself is smooth because the blob alpha is a distance ramp)
-  vec3 tc = b.a > 0.5 ? uBone : uInk;
+  // text colour follows the silhouette with the same anti-aliased ramp as the background, so across the
+  // edge the result is exactly (bone ground, ink text) blended with (blob, bone text) by coverage: no seam
+  vec3 tc = mix(uInk, uBone, a);
   gl_FragColor = vec4(mix(bg, tc, t * uShow), 1.0);
 }`;
 
@@ -187,7 +187,8 @@ type Crop = { left: number; top: number; width: number; height: number }; // cli
 function drawTitle(cv: HTMLCanvasElement, title: HTMLElement, crop: Crop, scale: number, dilate = 0) {
   cv.width = Math.max(1, Math.round(crop.width * scale));
   cv.height = Math.max(1, Math.round(crop.height * scale));
-  const ctx = cv.getContext("2d")!;
+  // the halo canvas is read back by blurAlpha: keep it CPU-side
+  const ctx = cv.getContext("2d", { willReadFrequently: dilate > 0 })!;
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.clearRect(0, 0, crop.width, crop.height);
   ctx.fillStyle = ctx.strokeStyle = "#fff";
@@ -225,7 +226,7 @@ function drawTitle(cv: HTMLCanvasElement, title: HTMLElement, crop: Crop, scale:
 /** In-place separable box blur of the alpha channel, `passes` times (3 passes ~ a Gaussian). */
 function blurAlpha(cv: HTMLCanvasElement, radius: number, passes = 3) {
   const w = cv.width, h = cv.height, r = Math.max(1, Math.round(radius));
-  const ctx = cv.getContext("2d")!;
+  const ctx = cv.getContext("2d", { willReadFrequently: true })!;
   const img = ctx.getImageData(0, 0, w, h);
   const d = img.data;
   const a = new Float32Array(w * h), tmp = new Float32Array(w * h);
@@ -410,7 +411,7 @@ export function BookCta() {
       const x1 = Math.min(W, T.x + T.w + pad), y1 = Math.min(H, T.y + T.h + pad);
       crop = { left: x0, top: y0, width: x1 - x0, height: y1 - y0 };
       compProg.uniforms.uTitle.value = [x0 / W, 1 - y1 / H, x1 / W, 1 - y0 / H];
-      compProg.uniforms.uSharp.value = 0.12;
+      compProg.uniforms.uSharp.value = 0.08;
       if (textReady) redrawText(host);
       if (!pointerInside) { target.x = rest.x; target.y = rest.y; }
     };
