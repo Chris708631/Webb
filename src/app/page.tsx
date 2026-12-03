@@ -3,7 +3,7 @@ import { Header } from "@/components/Header";
 import { Hero } from "@/components/Hero";
 import { Work } from "@/components/Work";
 import { Services } from "@/components/Services";
-import { About, Process, Proof, Faq, RefreshOnFonts } from "@/components/Sections";
+import { About, Process, Proof, Faq } from "@/components/Sections";
 import { BookCta } from "@/components/BookCta";
 import { Footer } from "@/components/Footer";
 import { SmoothScroll } from "@/components/SmoothScroll";
@@ -32,7 +32,6 @@ export default function Page() {
       <Grain />
       <Cursor />
       <Reveals />
-      <RefreshOnFonts />
     </>
   );
 }

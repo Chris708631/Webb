@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { config } from "@/config";
-import { gsap, ScrollTrigger, ease, dur, registerGsap, prefersReducedMotion } from "@/lib/motion";
+import { gsap, ease, dur, registerGsap, prefersReducedMotion } from "@/lib/motion";
 
 // ---------------------------------------------------------------------------
 // About — short studio intro
@@ -155,10 +155,4 @@ export function Faq() {
       </div>
     </section>
   );
-}
-
-// refresh triggers once fonts settle (heights change)
-export function RefreshOnFonts() {
-  useEffect(() => { document.fonts?.ready.then(() => ScrollTrigger.refresh()); }, []);
-  return null;
 }

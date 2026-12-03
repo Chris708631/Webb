@@ -2,12 +2,15 @@
 import { useEffect, useRef } from "react";
 
 /**
- * Film grain: one 256px noise tile generated on a canvas, tiled over an oversized fixed layer
- * that jumps between offsets with steps() — animated grain for the cost of a composited transform.
+ * Film grain: one 256px noise tile generated on a canvas, tiled over a fixed layer that overdraws the
+ * viewport by exactly one tile (inset: -256px) and hops between offsets within ±256px with steps():
+ * animated grain for the cost of a composited transform. Static with reduced motion (CSS).
  */
 export function Grain() {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    let url: string | null = null;
+    let cancelled = false;
     const c = document.createElement("canvas");
     c.width = c.height = 256;
     const ctx = c.getContext("2d")!;
@@ -21,8 +24,15 @@ export function Grain() {
     }
     ctx.putImageData(img, 0, 0);
     c.toBlob((b) => {
-      if (b && ref.current) ref.current.style.backgroundImage = `url(${URL.createObjectURL(b)})`;
+      if (!b || cancelled || !ref.current) return;
+      url = URL.createObjectURL(b);
+      ref.current.style.backgroundImage = `url(${url})`;
     });
+    return () => {
+      cancelled = true;
+      if (ref.current) ref.current.style.backgroundImage = "";
+      if (url) URL.revokeObjectURL(url);
+    };
   }, []);
   return <div ref={ref} className="grain" aria-hidden="true" />;
 }

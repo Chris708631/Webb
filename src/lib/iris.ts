@@ -37,3 +37,13 @@ export function irisOpenRadius(cx: number, cy: number, w: number, h: number) {
   const d = Math.max(Math.hypot(cx, cy), Math.hypot(w - cx, cy), Math.hypot(cx, h - cy), Math.hypot(w - cx, h - cy));
   return d / Math.cos(Math.PI / 6) + 4;
 }
+
+/** the hexagonal opening itself (for the bone rim stroke), same vertices as irisBlades */
+export function irisOpening(cx: number, cy: number, r: number, rotation: number): string {
+  const pts: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    const a = rotation + (i * Math.PI) / 3;
+    pts.push(`${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`);
+  }
+  return pts.join(" ");
+}

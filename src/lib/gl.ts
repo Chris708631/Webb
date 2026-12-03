@@ -1,5 +1,5 @@
 "use client";
-import { Renderer, Program, Mesh, Triangle, Texture } from "ogl";
+import { Renderer, Program, Mesh, Triangle, Texture, type RenderTarget } from "ogl";
 import { useEffect, useState, type RefObject } from "react";
 
 export const MAX_DPR = 2;
@@ -45,6 +45,23 @@ export function createFullscreen(opts: { canvas?: HTMLCanvasElement; fragment: s
   const program = new Program(gl, { vertex: FULLSCREEN_VERT, fragment: opts.fragment, uniforms: opts.uniforms, transparent: true });
   const mesh = new Mesh(gl, { geometry: new Triangle(gl), program });
   return { renderer, gl, program, mesh };
+}
+
+/**
+ * Frees every GL object we created, then the context itself. OGL has no Texture.remove(),
+ * so textures (and render targets) are deleted by hand.
+ */
+export function disposeGl(gl: Renderer["gl"], parts: { textures?: (Texture | null | undefined)[]; programs?: Program[]; meshes?: Mesh[]; targets?: RenderTarget[] }) {
+  parts.textures?.forEach((t) => t?.texture && gl.deleteTexture(t.texture));
+  parts.targets?.forEach((rt) => {
+    rt.textures.forEach((t) => gl.deleteTexture(t.texture));
+    gl.deleteFramebuffer(rt.buffer);
+    const r = rt as unknown as { depthBuffer?: WebGLRenderbuffer };
+    if (r.depthBuffer) gl.deleteRenderbuffer(r.depthBuffer);
+  });
+  parts.meshes?.forEach((m) => m.geometry.remove());
+  parts.programs?.forEach((p) => p.remove());
+  gl.getExtension("WEBGL_lose_context")?.loseContext();
 }
 
 /** Loads an image/video element into a texture; returns the texture immediately. */

@@ -1,85 +1,140 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { config, bookingHref } from "@/config";
-import { on, app } from "@/lib/store";
-import { gsap, ease, dur } from "@/lib/motion";
+import { app, heroEndY } from "@/lib/store";
+import { gsap, ScrollTrigger, registerGsap } from "@/lib/motion";
 
 /**
  * Wordmark left, nav centred with hairline dividers, outlined Book button right.
- * Transparent over the hero; bone fill + hairline once the hero is behind you.
- * Steps aside while the shutter closes. Mobile: Menu overlay.
+ * Over the dark hero: transparent with bone text. Past the hero: a solid bar, bone over light sections
+ * and ink over dark ones. Always visible. Mobile: Menu opens a modal dialog.
+ *
+ * Every state change comes from ScrollTrigger boundaries (positions cached on refresh), so there is
+ * no scroll handler, no elementFromPoint and no layout read while scrolling. A 1px green hairline along
+ * the bottom edge shows page progress (transform only, no re-render).
  */
 export function Header() {
   const ref = useRef<HTMLElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  const progress = useRef<HTMLDivElement>(null);
+  const menuBtn = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
   const [solid, setSolid] = useState(false);
-  const [dark, setDark] = useState(false);
-  const [hidden, setHidden] = useState(false);
+  const [dark, setDark] = useState(true);
   const [open, setOpen] = useState(false);
+  const [current, setCurrent] = useState<string | null>(null);
+  const wasOpen = useRef(false);
 
   useEffect(() => {
-    const check = () => {
-      const hero = document.getElementById("hero");
-      const end = hero ? hero.offsetTop + hero.offsetHeight - window.innerHeight * 0.98 : 80;
-      const isSolid = window.scrollY > Math.max(80, end);
-      setSolid(isSolid);
-      // over a dark section, the solid bar turns ink
-      if (isSolid && ref.current) {
-        const h = ref.current.offsetHeight;
-        ref.current.style.pointerEvents = "none";
-        const under = document.elementFromPoint(window.innerWidth / 2, h + 1);
-        ref.current.style.pointerEvents = "";
-        setDark(!!under?.closest('[data-theme="dark"]'));
-      } else setDark(false);
-    };
-    check();
-    window.addEventListener("scroll", check, { passive: true });
-    window.addEventListener("resize", check);
-    const off = on("heroPhase", (p) => setHidden(p === "shutter"));
-    const offLoaded = on("loaded", () => {
-      gsap.fromTo(ref.current, { yPercent: -100, autoAlpha: 0 }, { yPercent: 0, autoAlpha: 1, duration: dur.section, ease: ease.out, delay: 0.25 });
+    registerGsap();
+    const band = () => (bar.current?.offsetHeight ?? 72) / 2; // the header's centre line
+    const triggers: ScrollTrigger[] = [];
+
+    // solid once the pinned hero has finished (hero-end cached on every refresh)
+    triggers.push(ScrollTrigger.create({
+      start: () => Math.max(80, heroEndY() - 2),
+      end: "max",
+      onToggle: (self) => setSolid(self.isActive),
+    }));
+
+    // light/dark: which [data-theme="dark"] section sits under the header line
+    const darkActive = new Set<Element>();
+    document.querySelectorAll('main > [data-theme="dark"]').forEach((el) => {
+      triggers.push(ScrollTrigger.create({
+        trigger: el,
+        start: () => `top ${band()}px`,
+        end: () => `bottom ${band()}px`,
+        onToggle: (self) => {
+          if (self.isActive) darkActive.add(el); else darkActive.delete(el);
+          setDark(darkActive.size > 0);
+        },
+      }));
     });
-    return () => { window.removeEventListener("scroll", check); window.removeEventListener("resize", check); off(); offLoaded(); };
+
+    // current section for aria-current (Work = from the opened shutter to the end of the reel)
+    const reel = document.querySelector(".work");
+    config.nav.forEach((n) => {
+      const target = n.href === "#work" ? reel : document.querySelector(n.href);
+      if (!target) return;
+      triggers.push(ScrollTrigger.create({
+        trigger: target,
+        start: n.href === "#work" ? () => heroEndY() - window.innerHeight * 0.25 : "top 50%",
+        end: "bottom 50%",
+        onToggle: (self) => setCurrent((c) => (self.isActive ? n.href : c === n.href ? null : c)),
+      }));
+    });
+
+    // page progress hairline
+    const setX = gsap.quickSetter(progress.current, "scaleX");
+    triggers.push(ScrollTrigger.create({ start: 0, end: "max", onUpdate: (self) => setX(self.progress) }));
+
+    // the intro (drop-in) is CSS: html.intro-go in globals.css
+    return () => { triggers.forEach((t) => t.kill()); };
   }, []);
 
+  // ---------- mobile menu: modal dialog ----------
   useEffect(() => {
     if (open) app.lenis?.stop(); else if (app.loaded) app.lenis?.start();
     document.documentElement.classList.toggle("menu-open", open);
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    if (!open) {
+      if (wasOpen.current) menuBtn.current?.focus({ preventScroll: true });
+      wasOpen.current = false;
+      return;
+    }
+    wasOpen.current = true;
+    const d = dialog.current!;
+    const focusables = () => Array.from(d.querySelectorAll<HTMLElement>("a[href], button:not([disabled])"));
+    focusables()[1]?.focus({ preventScroll: true }); // first menu link (after the close button)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.preventDefault(); setOpen(false); return; }
+      if (e.key !== "Tab") return;
+      const f = focusables();
+      const i = f.indexOf(document.activeElement as HTMLElement);
+      if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && (i === f.length - 1 || i === -1)) { e.preventDefault(); f[0].focus(); }
+    };
+    d.addEventListener("keydown", onKey);
+    return () => d.removeEventListener("keydown", onKey);
   }, [open]);
 
+  const navLink = (n: (typeof config.nav)[number], cls: string, onClick?: () => void) => (
+    <a href={n.href} className={cls} aria-current={current === n.href ? "true" : undefined} onClick={onClick}>{n.label}</a>
+  );
+
   return (
-    <header ref={ref} className={`header ${solid ? "is-solid" : ""} ${dark ? "is-dark" : ""} ${hidden && !open ? "is-hidden" : ""} ${open ? "is-open" : ""}`}>
-      <div className="header__bar">
-        <a href="#top" className="header__mark t-small" aria-label={`${config.brandName}, back to top`} onClick={() => setOpen(false)}>
+    <header ref={ref} className={`header ${solid ? "is-solid" : ""} ${dark ? "is-dark" : ""}`}>
+      <div ref={bar} className="header__bar">
+        <a href="#top" className="header__mark t-small" aria-label={`${config.brandName}, back to top`}>
           {config.wordmark}
         </a>
         <nav className="header__nav" aria-label="Primary">
           <ul>
-            {config.nav.map((n) => (
-              <li key={n.href}><a href={n.href} className="t-small link-line">{n.label}</a></li>
-            ))}
+            {config.nav.map((n) => <li key={n.href}>{navLink(n, "t-small link-line")}</li>)}
           </ul>
         </nav>
         <div className="header__end">
           <a className="btn btn--outline btn--sm header__book" href={bookingHref()} target="_blank" rel="noopener noreferrer" data-cursor="book">
             Book a shoot
           </a>
-          <button className="header__menu t-small" aria-expanded={open} aria-controls="menu" onClick={() => setOpen((o) => !o)}>
-            {open ? "Close" : "Menu"}
+          <button ref={menuBtn} type="button" className="header__menu t-small" aria-expanded={open} aria-controls="menu" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+            Menu
           </button>
         </div>
+        <div className="header__progress" aria-hidden="true"><div ref={progress} className="header__progress-bar" /></div>
       </div>
-      <div id="menu" className="menu" hidden={!open}>
-        <ul>
-          {config.nav.map((n) => (
-            <li key={n.href}>
-              <a href={n.href} className="t-display menu__link" onClick={() => setOpen(false)}>{n.label}</a>
-            </li>
-          ))}
-        </ul>
+
+      <div ref={dialog} id="menu" className="menu" role="dialog" aria-modal="true" aria-label="Menu" hidden={!open}>
+        <div className="menu__bar">
+          <a href="#top" className="header__mark t-small" aria-label={`${config.brandName}, back to top`} onClick={() => setOpen(false)}>
+            {config.wordmark}
+          </a>
+          <button type="button" className="header__menu menu__close t-small" onClick={() => setOpen(false)}>Close</button>
+        </div>
+        <nav aria-label="Menu">
+          <ul>
+            {config.nav.map((n) => <li key={n.href}>{navLink(n, "t-display menu__link", () => setOpen(false))}</li>)}
+          </ul>
+        </nav>
         <div className="menu__foot">
           <a className="btn btn--solid" href={bookingHref()} target="_blank" rel="noopener noreferrer">Book a shoot</a>
           <p className="t-small t-mute">{config.serviceArea}</p>

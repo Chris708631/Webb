@@ -5,6 +5,10 @@ import { gsap, prefersReducedMotion } from "@/lib/motion";
 /**
  * Desktop cursor: an ink dot that eases toward the pointer, grows into a labelled ring over
  * [data-cursor="view"|"book"], and turns bone over dark sections ([data-theme="dark"]).
+ * Off with reduced motion or without a fine pointer (the system cursor stays).
+ *
+ * No scroll handler and no elementFromPoint: when content scrolls under a still pointer the browser
+ * fires pointerover/pointerout for the new element itself, so we just listen to those.
  */
 export function Cursor() {
   const root = useRef<HTMLDivElement>(null);
@@ -12,15 +16,12 @@ export function Cursor() {
 
   useEffect(() => {
     const fine = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-    if (!fine || !root.current) return;
+    if (!fine || prefersReducedMotion() || !root.current) return;
     document.documentElement.classList.add("has-cursor");
     const el = root.current;
-    const reduced = prefersReducedMotion();
-    const d = reduced ? 0.01 : 0.45;
-    const xTo = gsap.quickTo(el, "x", { duration: d, ease: "power3.out" });
-    const yTo = gsap.quickTo(el, "y", { duration: d, ease: "power3.out" });
+    const xTo = gsap.quickTo(el, "x", { duration: 0.45, ease: "power3.out" });
+    const yTo = gsap.quickTo(el, "y", { duration: 0.45, ease: "power3.out" });
     let lastTarget: Element | null = null;
-    let x = -100, y = -100;
 
     const update = (target: Element | null) => {
       if (target === lastTarget) return;
@@ -33,20 +34,17 @@ export function Cursor() {
     };
     const move = (e: PointerEvent) => {
       if (e.pointerType !== "mouse") return;
-      x = e.clientX; y = e.clientY;
-      xTo(x); yTo(y);
+      xTo(e.clientX); yTo(e.clientY);
       el.classList.remove("is-hidden");
-      update(e.target as Element);
     };
-    // content scrolls under a still pointer: re-test what is under it
-    const onScroll = () => update(document.elementFromPoint(x, y));
+    const over = (e: PointerEvent) => { if (e.pointerType === "mouse") update(e.target as Element); };
     const leave = () => el.classList.add("is-hidden");
     window.addEventListener("pointermove", move, { passive: true });
-    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("pointerover", over, { passive: true });
     document.documentElement.addEventListener("pointerleave", leave);
     return () => {
       window.removeEventListener("pointermove", move);
-      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("pointerover", over);
       document.documentElement.removeEventListener("pointerleave", leave);
       document.documentElement.classList.remove("has-cursor");
     };

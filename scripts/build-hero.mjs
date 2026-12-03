@@ -1,201 +1,164 @@
 #!/usr/bin/env node
-// Hero asset pipeline. Input: source/hero/hero-16x9.mp4 (required), source/hero/hero-9x16.mp4 (optional).
-// Output: public/hero/** and the hero block in src/config.ts.
+// Hero asset pipeline: one camera still (+ an optional "emerge" clip) -> public/hero/<version>/ and the hero block in src/config.ts.
 //
-//   1. samples the background colour from the corners of 10 frames and writes it to config
-//   2. exports desktop (1600w) and mobile (900w) WebP frame sequences (AVIF too with HERO_AVIF=1)
-//      - no 9:16 file? the mobile set is cropped from the centre of the 16:9 file
-//   3. exports poster + end frames and a back-and-forth idle loop from the first second
-//   4. exports autoplay MP4 (H.264, CRF 22, faststart) and WebM (VP9)
-//   5. prints a size / frame-count report
+// Input (source/hero/):
+//   camera-16x9.(png|jpg|jpeg|tif|tiff|webp)   required. Desktop still.
+//   camera-9x16.(same)                         optional. Mobile still; centre-cropped from the 16:9 one if missing.
+//   hero.mp4                                   optional. Emerge clip, played once on load (poster = the still), holds its last frame.
+//   hero-9x16.mp4                              optional. Mobile emerge clip; centre-cropped from hero.mp4 if missing.
 //
-// Env overrides: HERO_FRAMES_DESKTOP (180), HERO_FRAMES_MOBILE (120), HERO_IDLE_FPS (24), HERO_AVIF (0)
+// Output (public/hero/<version>/, a fresh folder per build so URLs never go stale under the immutable cache header):
+//   desktop-{1280,1920,2560}.{avif,webp}, mobile-{720,1080}.{avif,webp} (never upscaled),
+//   a tiny blurred placeholder (inlined in config), optional emerge-{desktop,mobile}.{mp4,webm}.
+// Older version folders are deleted. The hero block in src/config.ts is rewritten; hand-set `lens` values are kept.
+// The site palette (--bone etc.) lives in config.colors and is NEVER derived from the hero.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir, cpus } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const SRC = path.join(root, "source/hero");
-const OUT = path.join(root, "public/hero");
+const OUT_ROOT = path.join(root, "public/hero");
 const CONFIG = path.join(root, "src/config.ts");
-const src16 = path.join(SRC, "hero-16x9.mp4");
-const src916 = path.join(SRC, "hero-9x16.mp4");
-const N_DESK = +(process.env.HERO_FRAMES_DESKTOP || 180);
-const N_MOB = +(process.env.HERO_FRAMES_MOBILE || 120);
-const IDLE_FPS = +(process.env.HERO_IDLE_FPS || 24);
-const AVIF = process.env.HERO_AVIF === "1";
-const WEBP_Q = 80;
+const EXT = ["png", "jpg", "jpeg", "tif", "tiff", "webp"];
+const DESKTOP_W = [1280, 1920, 2560];
+const MOBILE_W = [720, 1080];
 
-if (!existsSync(src16)) {
-  console.error(`Missing ${path.relative(root, src16)}. Drop your 16:9 hero video there (or run npm run placeholders).`);
+const find = (base) => EXT.map((e) => path.join(SRC, `${base}.${e}`)).find(existsSync) ?? null;
+const still16 = find("camera-16x9");
+const still916 = find("camera-9x16");
+const clip16 = existsSync(path.join(SRC, "hero.mp4")) ? path.join(SRC, "hero.mp4") : null;
+const clip916 = existsSync(path.join(SRC, "hero-9x16.mp4")) ? path.join(SRC, "hero-9x16.mp4") : null;
+
+if (!still16) {
+  console.error(`Missing source/hero/camera-16x9.(${EXT.join("|")}). Drop your desktop still there (or run: npm run placeholders -- --only=hero).`);
   process.exit(1);
 }
 
-const ff = (args) => execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args], { stdio: ["ignore", "inherit", "inherit"] });
-const probe = (file) => {
-  const out = execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "json", file]).toString();
-  const j = JSON.parse(out);
-  return { w: j.streams[0].width, h: j.streams[0].height, duration: +j.format.duration };
-};
-const tmp = path.join(tmpdir(), `mtm-hero-${process.pid}`);
-mkdirSync(tmp, { recursive: true });
 const kb = (f) => statSync(f).size / 1024;
+const rel = (f) => path.relative(root, f);
+const version = Date.now().toString(36);
+const OUT = path.join(OUT_ROOT, version);
+const url = (f) => `/hero/${version}/${f}`;
+mkdirSync(OUT, { recursive: true });
+const report = [];
 
-async function pool(items, fn, n = cpus().length) {
-  let i = 0;
-  await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) { const k = i++; await fn(items[k], k); } }));
-}
-
-// ---------- 1. background colour ----------
-async function sampleBackground(file, info) {
-  const dir = path.join(tmp, "bg");
-  mkdirSync(dir, { recursive: true });
-  const samples = [];
-  for (let k = 0; k < 10; k++) {
-    const t = ((k + 0.5) / 10) * info.duration;
-    const f = path.join(dir, `${k}.png`);
-    ff(["-ss", t.toFixed(3), "-i", file, "-frames:v", "1", "-vf", "scale=480:-2", f]);
-    const { data, info: m } = await sharp(f).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-    const P = 12, inset = 4;
-    for (const [cx, cy] of [[inset, inset], [m.width - P - inset, inset], [inset, m.height - P - inset], [m.width - P - inset, m.height - P - inset]]) {
-      for (let y = cy; y < cy + P; y++) for (let x = cx; x < cx + P; x++) {
-        const o = (y * m.width + x) * 3;
-        samples.push([data[o], data[o + 1], data[o + 2]]);
-      }
+// ---------- background: hero section only, sampled from the still's corners ----------
+async function sampleBackground(file) {
+  const { data, info } = await sharp(file).resize(480).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const P = 12, inset = 4, samples = [];
+  for (const [cx, cy] of [[inset, inset], [info.width - P - inset, inset], [inset, info.height - P - inset], [info.width - P - inset, info.height - P - inset]]) {
+    for (let y = cy; y < cy + P; y++) for (let x = cx; x < cx + P; x++) {
+      const o = (y * info.width + x) * 3;
+      samples.push([data[o], data[o + 1], data[o + 2]]);
     }
   }
   const avg = [0, 1, 2].map((c) => Math.round(samples.reduce((s, p) => s + p[c], 0) / samples.length));
   const spread = Math.max(...[0, 1, 2].map((c) => Math.max(...samples.map((p) => Math.abs(p[c] - avg[c])))));
-  if (spread > 10) console.warn(`  ! corner colours vary by up to ${spread}/255 — the studio background is not flat; the CSS mask will hide edges but check the footage.`);
+  if (spread > 10) console.warn(`  ! corner colours vary by up to ${spread}/255: the still's background is not flat, so the edges may show against the hero background.`);
+  const lum = (0.2126 * avg[0] + 0.7152 * avg[1] + 0.0722 * avg[2]) / 255;
+  if (lum > 0.12) console.warn(`  ! the sampled background (${avg}) is not dark. The hero copy is bone-on-dark; check its contrast.`);
   return "#" + avg.map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase();
 }
 
-// ---------- 2. frame sequences ----------
-async function exportSequence({ name, file, info, crop, width, count }) {
-  const raw = path.join(tmp, name);
-  rmSync(raw, { recursive: true, force: true });
-  mkdirSync(raw, { recursive: true });
-  const fps = count / info.duration;
-  const vf = [crop, `fps=${fps.toFixed(6)}`, `scale=${width}:-2:flags=lanczos`].filter(Boolean).join(",");
-  ff(["-i", file, "-vf", vf, "-frames:v", String(count), path.join(raw, "%04d.png")]);
-  const pngs = readdirSync(raw).filter((f) => f.endsWith(".png")).sort();
-  const dest = path.join(OUT, name);
-  rmSync(dest, { recursive: true, force: true });
-  mkdirSync(dest, { recursive: true });
-  await pool(pngs, async (f, i) => {
-    const base = String(i).padStart(4, "0");
-    const img = sharp(path.join(raw, f));
-    await img.clone().webp({ quality: WEBP_Q, effort: 5, smartSubsample: true }).toFile(path.join(dest, `${base}.webp`));
-    if (AVIF) await img.clone().avif({ quality: 55, effort: 4 }).toFile(path.join(dest, `${base}.avif`));
-  });
-  const meta = await sharp(path.join(raw, pngs[0])).metadata();
-  // ---------- 3. poster / end ----------
-  await sharp(path.join(raw, pngs[0])).webp({ quality: 86 }).toFile(path.join(OUT, `${name}-poster.webp`));
-  await sharp(path.join(raw, pngs.at(-1))).webp({ quality: 86 }).toFile(path.join(OUT, `${name}-end.webp`));
-  return { frames: pngs.length, width: meta.width, height: meta.height };
+// ---------- stills ----------
+async function exportStill(name, file, widths, aspect) {
+  let img = sharp(file).rotate();
+  const meta = await img.metadata();
+  let w0 = meta.autoOrient?.width ?? meta.width, h0 = meta.autoOrient?.height ?? meta.height;
+  if (aspect && Math.abs(w0 / h0 - aspect) > 0.01) {
+    // centre-crop to the wanted aspect (mobile from the 16:9 still)
+    const cw = Math.min(w0, Math.round(h0 * aspect)), ch = Math.min(h0, Math.round(w0 / aspect));
+    img = sharp(await img.toBuffer()).extract({ left: Math.round((w0 - cw) / 2), top: Math.round((h0 - ch) / 2), width: cw, height: ch });
+    w0 = cw; h0 = ch;
+    console.log(`  ${name}: centre-cropped ${cw}x${ch} from ${rel(file)}`);
+  }
+  const base = sharp(await img.png().toBuffer());
+  let ws = widths.filter((w) => w <= w0);
+  if (!ws.length) ws = [w0];
+  if (ws.length < widths.length) console.warn(`  ! ${name} source is ${w0}px wide; skipped larger sizes (never upscaled). Export bigger for sharp retina screens.`);
+  for (const w of ws) {
+    const r = base.clone().resize({ width: w });
+    const a = path.join(OUT, `${name}-${w}.avif`), b = path.join(OUT, `${name}-${w}.webp`);
+    await r.clone().avif({ quality: 55, effort: 5 }).toFile(a);
+    await r.clone().webp({ quality: 82, effort: 5 }).toFile(b);
+    report.push([`${name}-${w}`, `${w}x${Math.round((w * h0) / w0)}`, `avif ${kb(a).toFixed(0)} KB, webp ${kb(b).toFixed(0)} KB`]);
+  }
+  const blur = "data:image/webp;base64," + (await base.clone().resize(24).webp({ quality: 40 }).toBuffer()).toString("base64");
+  return { width: ws.at(-1), height: Math.round((ws.at(-1) * h0) / w0), widths: ws, path: url(name), blur };
 }
 
-async function exportIdle({ name, file, crop, width }) {
-  const raw = path.join(tmp, `${name}-idle`);
-  rmSync(raw, { recursive: true, force: true });
-  mkdirSync(raw, { recursive: true });
-  const vf = [crop, `fps=${IDLE_FPS}`, `scale=${width}:-2:flags=lanczos`].filter(Boolean).join(",");
-  ff(["-t", "1", "-i", file, "-vf", vf, path.join(raw, "%04d.png")]);
-  const pngs = readdirSync(raw).filter((f) => f.endsWith(".png")).sort();
-  const dest = path.join(OUT, `${name}-idle`);
-  rmSync(dest, { recursive: true, force: true });
-  mkdirSync(dest, { recursive: true });
-  await pool(pngs, (f, i) => sharp(path.join(raw, f)).webp({ quality: WEBP_Q }).toFile(path.join(dest, `${String(i).padStart(4, "0")}.webp`)));
-  // back-and-forth loop as a video, too (useful for social / fallback)
-  ff(["-t", "1", "-i", file, "-filter_complex", `[0:v]${crop ? crop + "," : ""}scale=${width}:-2,split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1,format=yuv420p[v]`,
-    "-map", "[v]", "-an", "-c:v", "libx264", "-crf", "22", "-movflags", "+faststart", path.join(OUT, `${name}-idle.mp4`)]);
-  return pngs.length;
-}
-
-// ---------- 4. autoplay video ----------
-function exportVideo({ name, file, crop, width }) {
-  const vf = [crop, `scale=${width}:-2:flags=lanczos`, "format=yuv420p"].filter(Boolean).join(",");
-  ff(["-i", file, "-vf", vf, "-an", "-c:v", "libx264", "-preset", "slow", "-crf", "22", "-profile:v", "high", "-movflags", "+faststart", path.join(OUT, `${name}.mp4`)]);
-  ff(["-i", file, "-vf", vf, "-an", "-c:v", "libvpx-vp9", "-crf", "34", "-b:v", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "2", path.join(OUT, `${name}.webm`)]);
+// ---------- optional emerge clip ----------
+function exportClip(name, file, crop, width) {
+  const ff = (args) => execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args], { stdio: ["ignore", "inherit", "inherit"] });
+  const vf = [crop, `scale='min(${width},iw)':-2:flags=lanczos`, "format=yuv420p"].filter(Boolean).join(",");
+  const mp4 = path.join(OUT, `${name}.mp4`), webm = path.join(OUT, `${name}.webm`);
+  ff(["-i", file, "-vf", vf, "-an", "-c:v", "libx264", "-preset", "slow", "-crf", "22", "-profile:v", "high", "-movflags", "+faststart", mp4]);
+  ff(["-i", file, "-vf", vf, "-an", "-c:v", "libvpx-vp9", "-crf", "34", "-b:v", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "2", webm]);
+  report.push([name, "", `mp4 ${kb(mp4).toFixed(0)} KB, webm ${kb(webm).toFixed(0)} KB`]);
+  return { mp4: url(`${name}.mp4`), webm: url(`${name}.webm`) };
 }
 
 // ---------- config ----------
-function writeConfig(patch) {
+function writeConfig(next) {
   const src = readFileSync(CONFIG, "utf8");
   const re = /(@hero-start\s*\*\/\s*hero:\s*)(\{[\s\S]*?\n  \})(,\s*\/\*\* @hero-end \*\/)/;
   const m = src.match(re);
   if (!m) throw new Error("Could not find the @hero-start/@hero-end block in src/config.ts");
-  const prev = JSON.parse(m[2]);
-  const keep = (set) => ({ puddle: prev[set]?.puddle ?? { x: 0.5, y: 0.75, w: 0.12 }, lens: prev[set]?.lens ?? { x: 0.5, y: 0.6 } });
-  const next = {
-    mode: prev.mode ?? "scrub",
-    ...patch,
-    desktop: { ...patch.desktop, ...keep("desktop") },
-    mobile: { ...patch.mobile, ...keep("mobile") },
-  };
+  let prev = {};
+  try { prev = JSON.parse(m[2]); } catch { /* first run after a format change */ }
+  const lens = (set, fallback) => prev[set]?.lens ?? fallback;
+  next.desktop.lens = lens("desktop", { x: 0.5, y: 0.5 });
+  next.mobile.lens = lens("mobile", { x: 0.5, y: 0.6 });
   const body = JSON.stringify(next, null, 2).split("\n").map((l, i) => (i === 0 ? l : "  " + l)).join("\n");
   writeFileSync(CONFIG, src.replace(re, `$1${body}$3`));
+  return next;
 }
 
 // ---------- run ----------
 const t0 = Date.now();
-mkdirSync(OUT, { recursive: true });
-const i16 = probe(src16);
-const has916 = existsSync(src916);
-const i916 = has916 ? probe(src916) : null;
-const mobileFile = has916 ? src916 : src16;
-const mobileInfo = has916 ? i916 : i16;
-const mobileCrop = has916 ? null : "crop=trunc(ih*9/16/2)*2:ih";
-console.log(`16:9  ${i16.w}x${i16.h}  ${i16.duration.toFixed(2)}s`);
-console.log(has916 ? `9:16  ${i916.w}x${i916.h}  ${i916.duration.toFixed(2)}s` : "9:16  (none — cropping mobile from the centre of the 16:9 file)");
-if (!has916 && i16.h < 1600) console.warn(`  ! 16:9 source is only ${i16.h}px tall; the mobile crop will be upscaled. Export at 4K for a sharp mobile set.`);
+console.log(`hero build ${version}`);
+console.log(`  desktop still: ${rel(still16)}`);
+console.log(`  mobile still:  ${still916 ? rel(still916) : "(none: centre-cropping from the 16:9 still)"}`);
+const background = await sampleBackground(still16);
+console.log(`  background:    ${background} (hero section only; the site palette is config.colors)`);
+const desktop = await exportStill("desktop", still16, DESKTOP_W, 16 / 9);
+const mobile = await exportStill("mobile", still916 ?? still16, MOBILE_W, 9 / 16);
 
-console.log("1/5 sampling background…");
-const background = await sampleBackground(src16, i16);
-console.log(`    ${background}`);
-console.log("2/5 exporting frame sequences…");
-const desktop = await exportSequence({ name: "desktop", file: src16, info: i16, width: 1600, count: N_DESK });
-const mobile = await exportSequence({ name: "mobile", file: mobileFile, info: mobileInfo, crop: mobileCrop, width: 900, count: N_MOB });
-console.log("3/5 idle loops…");
-const idleFrames = Math.min(
-  await exportIdle({ name: "desktop", file: src16, width: 1600 }),
-  await exportIdle({ name: "mobile", file: mobileFile, crop: mobileCrop, width: 900 }),
-);
-console.log("4/5 autoplay video…");
-exportVideo({ name: "hero", file: src16, width: Math.min(1920, i16.w) });
-exportVideo({ name: "hero-mobile", file: mobileFile, crop: mobileCrop, width: 1080 });
+let video = null;
+if (clip16) {
+  try { execFileSync("ffmpeg", ["-version"], { stdio: "ignore" }); } catch { console.error("hero.mp4 found but ffmpeg is not installed (brew install ffmpeg / apt install ffmpeg)."); process.exit(1); }
+  console.log("  emerge clip:   encoding…");
+  video = {
+    desktop: exportClip("emerge-desktop", clip16, null, 1920),
+    mobile: clip916 ? exportClip("emerge-mobile", clip916, null, 1080) : exportClip("emerge-mobile", clip16, "crop=trunc(ih*9/16/2)*2:ih", 1080),
+  };
+}
 
-const version = Date.now().toString(36);
-writeConfig({
-  background,
-  desktop: { ...desktop, path: "/hero/desktop", ext: "webp", avif: AVIF },
-  mobile: { ...mobile, path: "/hero/mobile", ext: "webp", avif: AVIF },
-  idle: { frames: idleFrames, fps: IDLE_FPS },
-  poster: { desktop: "/hero/desktop-poster.webp", mobile: "/hero/mobile-poster.webp" },
-  end: { desktop: "/hero/desktop-end.webp", mobile: "/hero/mobile-end.webp" },
-  video: { desktop: { mp4: "/hero/hero.mp4", webm: "/hero/hero.webm" }, mobile: { mp4: "/hero/hero-mobile.mp4", webm: "/hero/hero-mobile.webm" } },
+const { desktop: d, mobile: mo } = writeConfig({
   version,
+  background,
+  desktop: { width: desktop.width, height: desktop.height, widths: desktop.widths, path: desktop.path, blur: desktop.blur },
+  mobile: { width: mobile.width, height: mobile.height, widths: mobile.widths, path: mobile.path, blur: mobile.blur },
+  video,
 });
-rmSync(tmp, { recursive: true, force: true });
 
-// ---------- 5. report ----------
-console.log("5/5 report");
-const dirSize = (d, ext) => readdirSync(d).filter((f) => f.endsWith(ext)).reduce((s, f) => s + kb(path.join(d, f)), 0);
-const rows = [];
-for (const set of ["desktop", "mobile"]) {
-  const d = path.join(OUT, set);
-  const info = set === "desktop" ? desktop : mobile;
-  const w = dirSize(d, ".webp");
-  rows.push([`${set} frames`, `${info.frames} × ${info.width}x${info.height}`, `${(w / 1024).toFixed(2)} MB webp (avg ${(w / info.frames).toFixed(0)} KB)` + (AVIF ? `, ${(dirSize(d, ".avif") / 1024).toFixed(2)} MB avif` : "")]);
-  rows.push([`${set} first pass`, `${Math.ceil(info.frames / 6)} frames`, `~${((w / info.frames) * Math.ceil(info.frames / 6) / 1024).toFixed(2)} MB`]);
-  rows.push([`${set} idle`, `${idleFrames} @ ${IDLE_FPS}fps`, `${(dirSize(path.join(OUT, `${set}-idle`), ".webp")).toFixed(0)} KB`]);
+// delete older version folders (and the pre-versioning frame-sequence layout)
+for (const f of readdirSync(OUT_ROOT)) {
+  if (f === version) continue;
+  rmSync(path.join(OUT_ROOT, f), { recursive: true, force: true });
+  console.log(`  removed public/hero/${f}`);
 }
-for (const f of ["desktop-poster.webp", "desktop-end.webp", "mobile-poster.webp", "mobile-end.webp", "desktop-idle.mp4", "mobile-idle.mp4", "hero.mp4", "hero.webm", "hero-mobile.mp4", "hero-mobile.webm"]) {
-  rows.push([f, "", `${kb(path.join(OUT, f)).toFixed(0)} KB`]);
-}
-rows.push(["background", background, "written to src/config.ts"]);
-const w0 = Math.max(...rows.map((r) => r[0].length)), w1 = Math.max(...rows.map((r) => r[1].length));
-for (const r of rows) console.log(`  ${r[0].padEnd(w0)}  ${r[1].padEnd(w1)}  ${r[2]}`);
-console.log(`done in ${((Date.now() - t0) / 1000).toFixed(1)}s. Check puddle/lens positions in src/config.ts against the new poster/end frames.`);
+
+// ---------- report ----------
+const total = readdirSync(OUT).reduce((s, f) => s + kb(path.join(OUT, f)), 0);
+report.push(["total", "", `${total.toFixed(0)} KB in public/hero/${version}`]);
+const w0 = Math.max(...report.map((r) => r[0].length)), w1 = Math.max(...report.map((r) => r[1].length));
+for (const r of report) console.log(`  ${r[0].padEnd(w0)}  ${r[1].padEnd(w1)}  ${r[2]}`);
+console.log(`done in ${((Date.now() - t0) / 1000).toFixed(1)}s.`);
+console.log("");
+console.log("  !!! CHECK THE LENS POSITION !!!");
+console.log(`  The iris closes onto hero.desktop.lens (${d.lens.x}, ${d.lens.y}) and hero.mobile.lens (${mo.lens.x}, ${mo.lens.y}) in src/config.ts,`);
+console.log("  as fractions (0..1) of each still's width/height. They were kept from the previous build: if the source");
+console.log(`  image changed, open public/hero/${version}/desktop-${desktop.widths[0]}.webp and mobile-${mobile.widths[0]}.webp and update them.`);

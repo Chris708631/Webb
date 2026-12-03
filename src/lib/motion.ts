@@ -31,11 +31,14 @@ export const ease = {
 export const dur = {
   small: 0.6,
   base: 0.9,
-  heading: 1.1,
-  section: 1.2,
+  heading: 0.9,
+  section: 1.0,
 } as const;
 
-export const stagger = { lines: 0.08 } as const;
+export const stagger = { lines: 0.06 } as const;
+
+/** ScrollTrigger start for scroll reveals: early enough that nothing waits on you */
+export const revealStart = "top 94%";
 
 export function prefersReducedMotion() {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;

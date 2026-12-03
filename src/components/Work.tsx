@@ -3,8 +3,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { config, type WorkItem } from "@/config";
 import { Media, getMedia } from "./Media";
 import { gsap, ScrollTrigger, ease, dur, registerGsap, prefersReducedMotion } from "@/lib/motion";
-import { createFullscreen, textureFrom, webglAvailable, coverScale, NOISE } from "@/lib/gl";
-import { app } from "@/lib/store";
+import { createFullscreen, textureFrom, webglAvailable, coverScale, disposeGl, NOISE } from "@/lib/gl";
+import type { Texture } from "ogl";
+import { app, scrollToTarget } from "@/lib/store";
 
 const CATEGORY_LABEL: Record<WorkItem["category"], string> = {
   grad: "Grad", brand: "Brand", events: "Events", campaigns: "Campaigns", property: "Property",
@@ -49,6 +50,8 @@ class Ripple {
     alpha: false,
     uniforms: { tMap: { value: null }, uMouse: { value: [0.5, 0.5] }, uScale: { value: [1, 1] }, uTime: { value: 0 }, uStrength: { value: 0 }, uAspect: { value: 1 } },
   });
+  /** one texture per media element, uploaded once and reused on every hover */
+  textures = new Map<HTMLImageElement | HTMLVideoElement, Texture>();
   host: HTMLElement | null = null;
   media: HTMLImageElement | HTMLVideoElement | null = null;
   strength = { v: 0 };
@@ -68,18 +71,20 @@ class Ripple {
     const r = host.getBoundingClientRect();
     this.ctx.renderer.setSize(r.width, r.height);
     const u = this.ctx.program.uniforms;
-    u.tMap.value = textureFrom(this.ctx.gl, media);
+    let tex = this.textures.get(media);
+    if (!tex) { tex = textureFrom(this.ctx.gl, media); this.textures.set(media, tex); }
+    u.tMap.value = tex;
     const mh = media instanceof HTMLVideoElement ? media.videoHeight : media.naturalHeight;
     u.uScale.value = coverScale(r.width / r.height, w / mh);
     u.uAspect.value = r.width / r.height;
     host.appendChild(this.canvas);
-    gsap.to(this.strength, { v: 1, duration: dur.base, ease: ease.out });
+    gsap.to(this.strength, { v: 1, duration: dur.base, ease: ease.out, overwrite: true });
     if (!this.running) { this.running = true; gsap.ticker.add(this.tick); }
   }
   detach() {
     const host = this.host;
     gsap.to(this.strength, {
-      v: 0, duration: dur.small, ease: ease.inOut,
+      v: 0, duration: dur.small, ease: ease.inOut, overwrite: true,
       onComplete: () => {
         if (this.host !== host) return;
         this.canvas.remove();
@@ -107,10 +112,20 @@ class Ripple {
   };
   destroy() {
     gsap.ticker.remove(this.tick);
+    gsap.killTweensOf(this.strength);
     this.canvas.remove();
-    this.ctx.gl.getExtension("WEBGL_lose_context")?.loseContext();
+    disposeGl(this.ctx.gl, { textures: [...this.textures.values()], programs: [this.ctx.program], meshes: [this.ctx.mesh] });
+    this.textures.clear();
   }
 }
+
+/** the reel pins (vertical scroll drives it sideways) only with a fine pointer on a wide screen */
+const PIN_MQ = "(min-width: 768px) and (hover: hover) and (pointer: fine)";
+/**
+ * pinned travel = min(distance × 0.5, 2.2 × viewport): ≥2px sideways per 1px of scroll.
+ * (The brief's 0.55 / 3× put pinned scroll at 44% of the page at 1440×900; this keeps it under 40%.)
+ */
+const reelTravel = (distance: number) => Math.min(distance * 0.5, window.innerHeight * 2.2);
 
 // ---------------------------------------------------------------------------
 export function Work() {
@@ -120,21 +135,50 @@ export function Work() {
   const track = useRef<HTMLUListElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const ripple = useRef<Ripple | null>(null);
+  const rippleOff = useRef(false);
   const items = config.work.filter((w) => filter === "all" || w.category === filter) as WorkItem[];
 
-  // horizontal film reel, pinned (CSS sticky) while you scroll
+  const [pinned, setPinned] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia(PIN_MQ);
+    const set = () => setPinned(mq.matches && !prefersReducedMotion());
+    set();
+    mq.addEventListener("change", set);
+    return () => mq.removeEventListener("change", set);
+  }, []);
+
+  // horizontal film reel, pinned (CSS sticky) while you scroll: desktop with a mouse only.
+  // Phones/touch get a native, momentum scroll-snap row instead (no pin at all).
+  const travel = useRef({ distance: 0, travel: 0 });
   useLayoutEffect(() => {
     registerGsap();
-    if (prefersReducedMotion() || !wrap.current || !track.current) return;
-    const t = track.current;
+    const w = wrap.current, t = track.current;
+    if (!w || !t) return;
+    if (!pinned) {
+      w.style.height = "";
+      // progress bar follows the native row
+      let max = 1;
+      const measure = () => { max = Math.max(1, t.scrollWidth - t.clientWidth); };
+      const onScroll = () => bar.current && (bar.current.style.transform = `scaleX(${t.scrollLeft / max})`);
+      measure();
+      const ro = new ResizeObserver(measure);
+      ro.observe(t);
+      t.addEventListener("scroll", onScroll, { passive: true });
+      onScroll();
+      return () => { ro.disconnect(); t.removeEventListener("scroll", onScroll); };
+    }
     const distance = () => Math.max(0, t.scrollWidth - window.innerWidth);
-    const size = () => { wrap.current!.style.height = `${distance() + window.innerHeight}px`; };
+    const size = () => {
+      const d = distance();
+      travel.current = { distance: d, travel: reelTravel(d) };
+      w.style.height = `${travel.current.travel + window.innerHeight}px`;
+    };
     size();
     const tween = gsap.to(t, {
       x: () => -distance(),
       ease: "none",
       scrollTrigger: {
-        trigger: wrap.current,
+        trigger: w,
         start: "top top",
         end: "bottom bottom",
         scrub: true,
@@ -144,21 +188,51 @@ export function Work() {
       },
     });
     ScrollTrigger.refresh();
-    return () => { tween.scrollTrigger?.kill(); tween.kill(); gsap.set(t, { clearProps: "transform" }); };
-  }, [filter]);
+    return () => { tween.scrollTrigger?.kill(); tween.kill(); gsap.set(t, { clearProps: "transform" }); w.style.height = ""; };
+  }, [filter, pinned]);
 
-  // hover: liquid ripple + muted video playback
-  useEffect(() => {
+  // keyboard: ←/→ moves between projects; a focused project is always brought into view
+  const bringIntoView = (btn: HTMLElement) => {
+    const li = btn.closest<HTMLElement>(".reel__item");
+    const w = wrap.current;
+    if (!li || !w) return;
+    if (!pinned) { li.scrollIntoView({ inline: "nearest", block: "nearest" }); return; }
+    const { distance, travel: tr } = travel.current;
+    if (!distance) return;
+    const x = Math.min(distance, Math.max(0, li.offsetLeft + li.offsetWidth / 2 - window.innerWidth / 2));
+    const top = w.getBoundingClientRect().top + window.scrollY;
+    const y = top + (x / distance) * tr;
+    if (Math.abs(window.scrollY - y) > 2) scrollToTarget(y);
+  };
+  const onTrackKey = (e: React.KeyboardEvent<HTMLUListElement>) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    const btns = Array.from(track.current!.querySelectorAll<HTMLElement>(".reel__btn"));
+    const i = btns.indexOf(document.activeElement as HTMLElement);
+    if (i < 0) return;
+    const next = btns[Math.min(btns.length - 1, Math.max(0, i + (e.key === "ArrowRight" ? 1 : -1)))];
+    if (next === btns[i]) return;
+    e.preventDefault();
+    next.focus({ preventScroll: pinned });
+    if (pinned) bringIntoView(next);
+  };
+  const onItemFocus = (e: React.FocusEvent<HTMLElement>) => {
+    if (pinned && e.currentTarget.matches(":focus-visible")) bringIntoView(e.currentTarget);
+  };
+
+  // hover: liquid ripple + muted video playback. The GL context is created on the first hover of the reel.
+  useEffect(() => () => { ripple.current?.destroy(); ripple.current = null; }, []);
+  const ensureRipple = () => {
+    if (ripple.current !== null || rippleOff.current) return;
     const fine = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-    if (!fine || prefersReducedMotion() || !webglAvailable()) return;
+    if (!fine || prefersReducedMotion() || !webglAvailable()) { rippleOff.current = true; return; }
     ripple.current = new Ripple();
-    return () => { ripple.current?.destroy(); ripple.current = null; };
-  }, []);
+  };
 
   const onEnter = (e: React.PointerEvent<HTMLElement>) => {
     const frame = e.currentTarget.querySelector<HTMLElement>(".reel__frame");
     if (!frame) return;
     frame.querySelector<HTMLVideoElement>("video[data-hover-play]")?.play().catch(() => {});
+    ensureRipple();
     ripple.current?.move(e.nativeEvent);
     ripple.current?.attach(frame);
   };
@@ -179,6 +253,8 @@ export function Work() {
         requestAnimationFrame(() => {
           gsap.to(track.current, { autoAlpha: 1, y: 0, duration: reduced ? 0 : dur.small, ease: ease.out });
           // keep the reader at the start of the (now shorter/longer) reel
+          track.current!.scrollLeft = 0;
+          if (!pinned) return;
           const top = wrap.current!.getBoundingClientRect().top + window.scrollY;
           if (window.scrollY > top) app.lenis ? app.lenis.scrollTo(top, { immediate: true }) : window.scrollTo(0, top);
         });
@@ -189,7 +265,7 @@ export function Work() {
   return (
     <section className="work dark" data-theme="dark" aria-labelledby="work-title">
       <h2 id="work-title" className="sr-only">Selected work</h2>
-      <div ref={wrap} className="reel">
+      <div ref={wrap} className={`reel ${pinned ? "reel--pinned" : ""}`}>
         <div className="reel__sticky">
           <div className="reel__head wrap">
             <div className="chips" role="group" aria-label="Filter work by category">
@@ -201,7 +277,7 @@ export function Work() {
             </div>
             <p className="t-small t-mute reel__count" aria-live="polite">{String(items.length).padStart(2, "0")} projects</p>
           </div>
-          <ul ref={track} className="reel__track">
+          <ul ref={track} className="reel__track" onKeyDown={onTrackKey} aria-label="Projects (use the arrow keys to move between them)">
             {items.map((w, i) => {
               const m = getMedia(w.media);
               const ar = m ? m.width / m.height : ratio(w.aspect);
@@ -213,6 +289,7 @@ export function Work() {
                     onPointerEnter={onEnter}
                     onPointerLeave={onLeave}
                     onPointerMove={onMove}
+                    onFocus={onItemFocus}
                     onClick={(e) => setOpen({ index: i, from: e.currentTarget.querySelector(".reel__frame")!.getBoundingClientRect() })}
                     aria-haspopup="dialog"
                   >

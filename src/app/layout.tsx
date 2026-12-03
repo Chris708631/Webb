@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
-import { config, hero } from "@/config";
+import { config, hero, heroSrcSet } from "@/config";
 import { display, serif } from "./fonts";
+import { InlineScript } from "@/components/InlineScript";
+import { INTRO_SCRIPT } from "@/lib/introScript";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -12,35 +14,48 @@ export const metadata: Metadata = {
     description: config.metaDescription,
     url: `https://${config.domain}`,
     siteName: config.brandName,
-    images: [{ url: hero.end.desktop, width: hero.desktop.width, height: hero.desktop.height }],
+    images: [{ url: `${hero.desktop.path}-${hero.desktop.widths[0]}.webp`, width: hero.desktop.widths[0], height: Math.round((hero.desktop.widths[0] * hero.desktop.height) / hero.desktop.width) }],
     type: "website",
   },
   twitter: { card: "summary_large_image" },
 };
 
 export const viewport: Viewport = {
+  // the page opens on the dark hero
   themeColor: hero.background,
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
 };
 
+/**
+ * Before first paint: `js-motion` (motion allowed) and `intro-seen` (loader already played this session)
+ * so CSS can choose the right first frame without a flash.
+ */
+const BOOT = `(function(){var d=document.documentElement;try{if(!matchMedia("(prefers-reduced-motion: reduce)").matches)d.classList.add("js-motion");if(sessionStorage.getItem("mtm-intro"))d.classList.add("intro-seen")}catch(e){}})()`;
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
       lang="en"
       className={`${display.variable} ${serif.variable} is-loading`}
-      style={{ ["--bone" as string]: hero.background }}
+      style={{ ["--bone" as string]: config.colors.bone, ["--hero-bg" as string]: hero.background }}
       suppressHydrationWarning
     >
       <head>
-        <link rel="preload" as="image" href={`${hero.desktop.path}/0000.${hero.desktop.ext}`} media="(min-aspect-ratio: 4/5)" />
-        <link rel="preload" as="image" href={`${hero.mobile.path}/0000.${hero.mobile.ext}`} media="(max-aspect-ratio: 4/5)" />
+        <InlineScript html={BOOT} />
+        {/* the hero still is the first thing on screen: fetch the right crop early */}
+        <link rel="preload" as="image" type="image/avif" imageSrcSet={heroSrcSet(hero.desktop, "avif")} imageSizes="100vw" media="(min-aspect-ratio: 4/5)" fetchPriority="high" />
+        <link rel="preload" as="image" type="image/avif" imageSrcSet={heroSrcSet(hero.mobile, "avif")} imageSizes="100vw" media="(max-aspect-ratio: 4/5)" fetchPriority="high" />
         <noscript>
-          <style>{`.loader{display:none}html.is-loading{overflow:auto}.header{visibility:visible}.hero{height:auto}.hero__sticky{position:relative}.hero__panel{position:relative;visibility:visible;min-height:80vh}.hero__canvas,.hero__iris,.hero__hint{display:none}`}</style>
+          <style>{`.loader{display:none}html.is-loading{overflow:auto}.hero{height:auto}.hero__sticky{position:relative;height:100svh}.hero__veil{display:none}.hero__panel{position:relative;visibility:visible;min-height:80vh}.hero__iris,.hero__vignette,.hero__skip{display:none}.hero .hero__line-in,.hero .hero__fade-in,.hero .hero__skip-in{transform:none;opacity:1;visibility:visible}`}</style>
         </noscript>
       </head>
-      <body id="top">{children}</body>
+      <body id="top">
+        {children}
+        {/* after the markup, so the loader and the hero still exist; runs before hydration */}
+        <InlineScript html={INTRO_SCRIPT} />
+      </body>
     </html>
   );
 }

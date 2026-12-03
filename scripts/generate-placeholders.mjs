@@ -1,57 +1,131 @@
 #!/usr/bin/env node
 // Generates placeholder source media so the whole site can be built and tested before real assets exist:
-//   source/hero/hero-16x9.mp4 + hero-9x16.mp4  (liquid blob -> tree -> camera, rendered in code)
-//   source/work/*.jpg                           (neutral gray frames with labels at the right aspect)
+//   source/hero/camera-16x9.png + camera-9x16.png  (one code-rendered camera still on ink, rim + softbox lit)
+//   source/work/*.jpg                               (neutral gray frames with labels at the right aspect)
 // Real files are never overwritten unless you pass --force.
+//   npm run placeholders                 # both
+//   npm run placeholders -- --only=hero  # just the hero still
+//   npm run placeholders -- --only=work  # just the portfolio frames
 // Afterwards run: npm run build:hero && npm run build:work
-import { Worker } from "node:worker_threads";
-import { spawn } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
-import { cpus } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const force = process.argv.includes("--force");
 const only = process.argv.find((a) => a.startsWith("--only="))?.split("=")[1];
-const FPS = 24;
-const SECONDS = 9;
 
-async function renderVideo({ W, H, floorY, out }) {
-  if (existsSync(out) && !force) return console.log(`skip ${path.relative(root, out)} (exists; --force to overwrite)`);
-  const total = FPS * SECONDS;
-  const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${W}x${H}`, "-r", String(FPS), "-i", "-",
-    "-c:v", "libx264", "-preset", "slow", "-crf", "12", "-pix_fmt", "yuv420p", out], { stdio: ["pipe", "inherit", "inherit"] });
-  const n = Math.max(1, cpus().length);
-  const workers = Array.from({ length: n }, () => new Worker(new URL("./placeholder-hero-worker.mjs", import.meta.url)));
-  const done = new Map();
-  let next = 0, written = 0;
-  await new Promise((resolve, reject) => {
-    const feed = (w) => {
-      if (next >= total) return;
-      const i = next++;
-      w.postMessage({ i, W, H, floorY, t: i / (total - 1) });
-    };
-    for (const w of workers) {
-      w.on("message", ({ i, buf }) => {
-        done.set(i, Buffer.from(buf));
-        while (done.has(written)) {
-          ff.stdin.write(done.get(written));
-          done.delete(written);
-          written++;
-          if (written % 24 === 0) process.stdout.write(`\r${path.basename(out)} ${written}/${total}`);
+// ---------------------------------------------------------------------------
+// Hero still: the camera body + lens (2D signed distances), re-lit on ink with a rim light and a softbox.
+// ---------------------------------------------------------------------------
+const INK = [0x0b, 0x0b, 0x0a];
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const mix = (a, b, t) => a + (b - a) * t;
+const smin = (a, b, k) => {
+  const h = clamp(0.5 + (0.5 * (b - a)) / k);
+  return mix(b, a, h) - k * h * (1 - h);
+};
+const sdBox = (x, y, cx, cy, hx, hy, r) => {
+  const qx = Math.abs(x - cx) - hx + r, qy = Math.abs(y - cy) - hy + r;
+  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
+};
+// world units: u to the right, v up; the body sits on v = 0
+const body = (u, v) => {
+  let d = sdBox(u, v, 0, 0.25, 0.37, 0.22, 0.06);
+  d = smin(d, sdBox(u, v, -0.07, 0.51, 0.13, 0.07, 0.03), 0.03); // prism hump
+  d = smin(d, sdBox(u, v, -0.27, 0.48, 0.06, 0.025, 0.02), 0.02); // dial
+  d = Math.min(d, sdBox(u, v, 0.26, 0.485, 0.05, 0.018, 0.01)); // shutter button
+  return d;
+};
+const LENS = { u: 0, v: 0.25, r: 0.19 };
+
+/**
+ * @param W,H   output size
+ * @param cx    horizontal centre of the camera (0..1 of W)
+ * @param lensY vertical position of the lens centre (0..1 of H)
+ * @param size  world unit in px, as a fraction of min(W, H)
+ */
+function renderCamera({ W, H, cx, lensY, size }) {
+  const S = Math.min(W, H) * size;
+  const ox = cx * W;
+  const floorY = lensY * H + LENS.v * S;
+  const buf = Buffer.alloc(W * H * 3);
+  const e = 1.5 / S;
+  for (let py = 0; py < H; py++) {
+    for (let px = 0; px < W; px++) {
+      const u = (px - ox) / S, v = (floorY - py) / S;
+      // ink, with a very faint pool of light behind the camera (corners stay pure ink)
+      const pool = Math.exp(-((u / 0.9) ** 2) - (((v - 0.3) / 0.7) ** 2)) * 7;
+      let r = INK[0] + pool, g = INK[1] + pool, b = INK[2] + pool * 0.9;
+      // floor reflection of the softbox: a faint line the camera stands on
+      const floor = Math.exp(-((v / 0.012) ** 2)) * Math.exp(-((u / 0.75) ** 2)) * 10;
+      r += floor; g += floor; b += floor;
+      if (Math.abs(u) < 0.6 && v > -0.05 && v < 0.75) {
+        const d = body(u, v);
+        const cov = clamp(0.5 - d * S);
+        if (cov > 0) {
+          const gx = body(u + e, v) - body(u - e, v), gy = body(u, v + e) - body(u, v - e);
+          const gl = Math.hypot(gx, gy) || 1;
+          const depth = clamp(-d / 0.035);
+          const nx = (gx / gl) * (1 - depth), ny = (gy / gl) * (1 - depth);
+          const nz = Math.sqrt(clamp(1 - nx * nx - ny * ny));
+          // rim light from behind-left and behind-right, softbox overhead, a little fill on the face
+          const rimL = Math.pow(clamp(-nx * 0.85 + ny * 0.45), 4) * (1 - depth) * 150;
+          const rimR = Math.pow(clamp(nx * 0.9 + ny * 0.3), 5) * (1 - depth) * 120;
+          const top = Math.pow(clamp(ny * 0.8 + nz * 0.55), 22) * 190;
+          const face = 14 + 10 * clamp(v / 0.5) + 6 * Math.exp(-(((u + 0.2) / 0.25) ** 2));
+          // leatherette: fine vertical texture on the lower half
+          const grain = v < 0.4 && v > 0.08 && depth > 0.6 ? (Math.sin(px * 1.7) * Math.sin(py * 2.3) > 0.2 ? -3 : 1) : 0;
+          let c = face + rimL + rimR + top + grain;
+          let cr = c, cg = c, cb = c * 0.98;
+          // lens: barrel rings, dark glass with a green-tinted coating and a glint
+          const ld = Math.hypot(u - LENS.u, v - LENS.v) / LENS.r;
+          if (ld < 1) {
+            const edge = Math.pow(clamp(1 - Math.abs(ld - 0.97) / 0.03), 2) * 90;
+            const knurl = ld > 0.8 && ld < 0.93 ? 22 + 10 * Math.sin(Math.atan2(v - LENS.v, u - LENS.u) * 90) : 0;
+            const ring = ld > 0.93 ? 34 : ld > 0.8 ? 18 : ld > 0.68 ? 40 * (1 - Math.abs(ld - 0.74) / 0.06) + 10 : ld > 0.56 ? 8 : 3;
+            const glint = Math.exp(-(((u - LENS.u + 0.05) / 0.035) ** 2) - (((v - LENS.v - 0.05) / 0.022) ** 2)) * 210;
+            const glint2 = Math.exp(-(((u - LENS.u - 0.045) / 0.012) ** 2) - (((v - LENS.v + 0.045) / 0.012) ** 2)) * 90;
+            const coat = ld < 0.56 ? Math.exp(-(((ld - 0.3) / 0.18) ** 2)) * 18 : 0;
+            const base = ring + knurl + edge + glint + glint2;
+            cr = base + coat * 0.2; cg = base + coat * 0.9; cb = base + coat * 0.6;
+          }
+          r = mix(r, cr, cov); g = mix(g, cg, cov); b = mix(b, cb, cov);
         }
-        if (written === total) { ff.stdin.end(); resolve(); } else feed(w);
-      });
-      w.on("error", reject);
-      feed(w);
+      }
+      // fine sensor grain, as any real still has (also keeps the placeholder a realistic LCP candidate)
+      const n = (Math.random() + Math.random() + Math.random() - 1.5) * 12;
+      r += n; g += n; b += n;
+      const o = (py * W + px) * 3;
+      buf[o] = clamp(Math.round(r), 0, 255);
+      buf[o + 1] = clamp(Math.round(g), 0, 255);
+      buf[o + 2] = clamp(Math.round(b), 0, 255);
     }
-  });
-  await Promise.all(workers.map((w) => w.terminate()));
-  await new Promise((r) => ff.on("close", r));
-  console.log(`\nwrote ${path.relative(root, out)}`);
+  }
+  return buf;
 }
 
+async function renderHero() {
+  const dir = path.join(root, "source/hero");
+  mkdirSync(dir, { recursive: true });
+  const jobs = [
+    // desktop: camera right of centre so the headline has the left side
+    { out: "camera-16x9.png", W: 3840, H: 2160, cx: 0.64, lensY: 0.5, size: 0.78 },
+    // mobile: camera low-centre, headline at the top
+    { out: "camera-9x16.png", W: 1440, H: 2560, cx: 0.5, lensY: 0.6, size: 0.95 },
+  ];
+  for (const j of jobs) {
+    const file = path.join(dir, j.out);
+    if (existsSync(file) && !force) { console.log(`skip ${path.relative(root, file)} (exists; --force to overwrite)`); continue; }
+    const buf = renderCamera(j);
+    await sharp(buf, { raw: { width: j.W, height: j.H, channels: 3 } }).png({ compressionLevel: 9 }).toFile(file);
+    console.log(`wrote ${path.relative(root, file)}  (lens at x ${j.cx}, y ${j.lensY})`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Portfolio placeholders
+// ---------------------------------------------------------------------------
 const WORK = [
   ["grad-01", "GRAD 01", 4, 5], ["grad-02", "GRAD 02", 4, 5],
   ["brand-01", "BRAND 01", 3, 2], ["brand-02", "BRAND 02", 4, 5],
@@ -88,9 +162,5 @@ async function renderWork() {
   console.log(`work placeholders in source/work (${WORK.length})`);
 }
 
-mkdirSync(path.join(root, "source/hero"), { recursive: true });
 if (!only || only === "work") await renderWork();
-if (!only || only === "hero") {
-  await renderVideo({ W: 1920, H: 1080, floorY: 0.74, out: path.join(root, "source/hero/hero-16x9.mp4") });
-  await renderVideo({ W: 1080, H: 1920, floorY: 0.78, out: path.join(root, "source/hero/hero-9x16.mp4") });
-}
+if (!only || only === "hero") await renderHero();

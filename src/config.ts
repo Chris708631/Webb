@@ -41,6 +41,13 @@ export const config = {
   domain: "moneytrees.media",
   bookingUrl: "https://moneytreesmedia.setmore.com",
 
+  /** Site palette. `bone` is the page background (layout.tsx sets --bone from it); it never comes from the hero. */
+  colors: {
+    bone: "#ECEAE6",
+    ink: "#0B0B0A",
+    green: "#1F4D3A",
+  },
+
   instagram: "https://instagram.com/TODO_handle", // TODO: real Instagram URL
   instagramHandle: "@TODO_handle", // TODO
   email: "hello@moneytrees.media", // TODO: confirm inbox
@@ -49,8 +56,10 @@ export const config = {
   serviceArea: "Greensboro · Durham · The Triangle",
   eyebrow: "PHOTO & VIDEO STUDIO · GREENSBORO · DURHAM",
   headline: ["MAKE IT", "LOOK LIKE", "MONEY"],
-  /** Small caption that fades in beside the finished camera. */
+  /** Small caption that fades in beside the lens as you scroll. */
   heroCaption: "Shot on intention.",
+  /** Small text button in the hero that jumps past the intro to the portfolio. */
+  heroSkip: "Skip intro",
   metaDescription:
     "Money Trees Media is a photo and video studio in Greensboro, Durham and the Triangle. Grad sessions, personal brand, social content, campaign video, real estate and events.",
 
@@ -171,100 +180,77 @@ export const config = {
   legal: "All rights reserved.",
 
   /**
-   * HERO — written automatically by `npm run build:hero` (strict JSON between the markers).
-   * The script preserves `mode`, `puddle` and `lens`, so you can edit those by hand.
+   * HERO: written automatically by `npm run build:hero` (strict JSON between the markers).
+   * `background` is sampled from the still's corners and colours the hero section only.
+   * The script keeps `lens` (where the iris closes, as 0..1 of each still) so you can edit it by hand.
    * @hero-start
    */
   hero: {
-    "mode": "scrub",
-    "background": "#E9E8E5",
+    "version": "mx7t10ia",
+    "background": "#0C0C0B",
     "desktop": {
-      "frames": 180,
-      "width": 1600,
-      "height": 900,
-      "path": "/hero/desktop",
-      "ext": "webp",
-      "avif": false,
-      "puddle": {
-        "x": 0.5,
-        "y": 0.74,
-        "w": 0.11
-      },
+      "width": 2560,
+      "height": 1440,
+      "widths": [
+        1280,
+        1920,
+        2560
+      ],
+      "path": "/hero/mx7t10ia/desktop",
+      "blur": "data:image/webp;base64,UklGRjwAAABXRUJQVlA4IDAAAAAwAwCdASoYAA4APu1kqU2ppaQiMAgBMB2JaQAAetHPamAAAP7woaC+dx1uEM6hAAA=",
       "lens": {
-        "x": 0.5,
-        "y": 0.615
+        "x": 0.64,
+        "y": 0.5
       }
     },
     "mobile": {
-      "frames": 120,
-      "width": 900,
-      "height": 1600,
-      "path": "/hero/mobile",
-      "ext": "webp",
-      "avif": false,
-      "puddle": {
-        "x": 0.5,
-        "y": 0.78,
-        "w": 0.2
-      },
+      "width": 1080,
+      "height": 1920,
+      "widths": [
+        720,
+        1080
+      ],
+      "path": "/hero/mx7t10ia/mobile",
+      "blur": "data:image/webp;base64,UklGRlAAAABXRUJQVlA4IEQAAACQAwCdASoYACsAPu1sqk8ppiOiMBVYATAdiWkAACnAH++EonXYAP7wnjw5bUra2YgaHkGCwJ5TNduWPbg6EJn+OQAAAA==",
       "lens": {
         "x": 0.5,
-        "y": 0.71
+        "y": 0.6
       }
     },
-    "idle": {
-      "frames": 24,
-      "fps": 24
-    },
-    "poster": {
-      "desktop": "/hero/desktop-poster.webp",
-      "mobile": "/hero/mobile-poster.webp"
-    },
-    "end": {
-      "desktop": "/hero/desktop-end.webp",
-      "mobile": "/hero/mobile-end.webp"
-    },
-    "video": {
-      "desktop": {
-        "mp4": "/hero/hero.mp4",
-        "webm": "/hero/hero.webm"
-      },
-      "mobile": {
-        "mp4": "/hero/hero-mobile.mp4",
-        "webm": "/hero/hero-mobile.webm"
-      }
-    },
-    "version": "mx6ydst7"
+    "video": null
   },
   /** @hero-end */
 } as const;
 
-export type HeroFrameSet = {
-  frames: number;
+export type HeroStill = {
+  /** largest exported width/height (the intrinsic size of the still) */
   width: number;
   height: number;
+  /** exported widths; files are `${path}-${w}.avif` / `.webp` */
+  widths: number[];
   path: string;
-  ext: string;
-  avif: boolean;
-  /** Puddle centre in the first frame, 0..1 of frame size (loader hand-off lands here); w = puddle width as a fraction of frame width. Adjust by hand for real footage. */
-  puddle: { x: number; y: number; w: number };
-  /** Lens centre in the last frame, 0..1 of frame size (the shutter closes onto this point). Adjust by hand for real footage. */
+  /** tiny blurred placeholder (data URI) */
+  blur: string;
+  /** Lens centre in the still, 0..1 of its width/height: the shutter iris closes onto this point. Check by hand after changing the still. */
   lens: { x: number; y: number };
 };
 
 export type HeroConfig = {
-  mode: "scrub" | "autoplay";
-  background: string;
-  desktop: HeroFrameSet;
-  mobile: HeroFrameSet;
-  idle: { frames: number; fps: number };
-  poster: { desktop: string; mobile: string };
-  end: { desktop: string; mobile: string };
-  video: { desktop: { mp4: string; webm: string }; mobile: { mp4: string; webm: string } };
   version: string;
+  /** hero section background only (never the site palette) */
+  background: string;
+  desktop: HeroStill;
+  mobile: HeroStill;
+  /** optional emerge clip, played once on load (poster = the still) */
+  video: null | { desktop: { mp4: string; webm: string }; mobile: { mp4: string; webm: string } };
 };
 
-export const hero = config.hero as HeroConfig;
+export const hero = config.hero as unknown as HeroConfig;
+
+/** srcset for one format of a hero still */
+export function heroSrcSet(s: HeroStill, ext: "avif" | "webp") {
+  return s.widths.map((w) => `${s.path}-${w}.${ext} ${w}w`).join(", ");
+}
 
 export function bookingHref(url?: string) {
   return url && url.length ? url : config.bookingUrl;
