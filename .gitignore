@@ -1,0 +1,12 @@
+node_modules
+.next
+out
+.vercel
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
+# raw source media (drop files here, run the pipeline)
+source/**/*
+!source/**/
+!source/**/README.md
+.cache
