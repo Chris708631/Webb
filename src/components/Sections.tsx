@@ -1,11 +1,17 @@
 import { config } from "@/config";
+import { Media } from "./Media";
 
 export function About() {
   return (
     <section id="about" className="section" aria-labelledby="about-title">
       <div className="wrap about">
-        <h2 id="about-title" className="statement">{config.about.title}</h2>
-        <p className="lede">{config.about.body}</p>
+        <div>
+          <h2 id="about-title" className="statement">{config.about.title}</h2>
+          <p className="lede">{config.about.body}</p>
+        </div>
+        <div className="about__photo">
+          <Media name="grad-statue" alt="Graduate in front of the A&T Four statue" sizes="(max-width: 899px) 100vw, 40vw" />
+        </div>
       </div>
     </section>
   );
@@ -20,7 +26,7 @@ export function Process() {
           {config.process.map((s, i) => (
             <li key={s.title}>
               <span className="steps__num" aria-hidden="true">{i + 1}</span>
-              <h3 className="card__name">{s.title}</h3>
+              <h3 className="steps__name">{s.title}</h3>
               <p className="muted">{s.body}</p>
             </li>
           ))}
@@ -58,7 +64,13 @@ export function Faq() {
         <div>
           {config.faq.map((f) => (
             <details key={f.q} className="faq__item">
-              <summary>{f.q}</summary>
+              <summary>
+                {f.q}
+                <svg className="faq__icon" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+                  <path d="M3 10h14" />
+                  <path className="faq__v" d="M10 3v14" />
+                </svg>
+              </summary>
               <p className="muted">{f.a}</p>
             </details>
           ))}

@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { config } from "@/config";
-import { display } from "./fonts";
+import { display, text } from "./fonts";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -19,7 +19,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#000000",
+  themeColor: "#0b2418",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -38,7 +38,7 @@ const LD = JSON.stringify({
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={display.variable}>
+    <html lang="en" className={`${display.variable} ${text.variable}`}>
       <head>
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: LD }} />
       </head>

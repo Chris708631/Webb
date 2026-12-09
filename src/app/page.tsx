@@ -1,3 +1,4 @@
+import { Motion } from "@/components/Motion";
 import { Header } from "@/components/Header";
 import { Hero } from "@/components/Hero";
 import { Work } from "@/components/Work";
@@ -10,6 +11,7 @@ export default function Page() {
   return (
     <>
       <a href="#main" className="skip-link">Skip to content</a>
+      <Motion />
       <Header />
       <main id="main">
         <Hero />

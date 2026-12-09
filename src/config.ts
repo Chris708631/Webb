@@ -4,12 +4,9 @@
  * Every piece of copy, every link and every unknown lives here.
  * Fill in the `TODO` placeholders; nothing else in the codebase hard-codes brand details.
  *
- * Media references (`media`) are file names (without extension) of files you drop in
- * `source/work/` and process with `npm run build:work`. Until then the generated
- * placeholders (`npm run placeholders`) are used.
+ * Media references (`media`) are file names (without extension) of photos in `source/work/`,
+ * processed with `npm run build:work`.
  */
-
-export type Aspect = "4:5" | "3:2" | "9:16" | "16:9" | "1:1";
 
 export type Service = {
   id: string;
@@ -17,20 +14,17 @@ export type Service = {
   description: string;
   /** e.g. "$350". Leave blank ("") to hide the "Starting at" line. */
   startingAt: string;
-  media: string;
   /** Defaults to `bookingUrl` when blank. */
   bookingUrl: string;
 };
 
-export type WorkCategory = "grad" | "brand" | "events" | "campaigns" | "property";
+export type WorkCategory = "grad" | "events" | "proposals";
 
 export type WorkItem = {
-  id: string;
-  title: string;
-  client: string;
-  category: WorkCategory;
+  /** Photo file name; also used as the id. */
   media: string;
-  aspect: Aspect;
+  title: string;
+  category: WorkCategory;
 };
 
 export type Testimonial = { quote: string; name: string; role: string };
@@ -47,14 +41,14 @@ export const config = {
   phone: "+1 (919) 907-9087",
 
   serviceArea: "Greensboro, Durham and the Triangle",
-  eyebrow: "Photo and video studio in Greensboro and Durham",
-  headline: ["Make it", "look like", "money"],
+  headline: "Make it look like money.",
+  intro: "Photo and video for graduates, events and local businesses in Greensboro, Durham and the Triangle.",
   metaDescription:
     "Money Trees Media is a photo and video studio in Greensboro, Durham and the Triangle. Grad sessions, personal brand, social content, campaign video, real estate and events.",
 
   nav: [
     { label: "Work", href: "#work" },
-    { label: "Services", href: "#services" },
+    { label: "Prices", href: "#services" },
     { label: "About", href: "#about" },
     { label: "FAQ", href: "#faq" },
   ],
@@ -65,7 +59,6 @@ export const config = {
       name: "Grad Season",
       description: "Cap, gown and campus portraits that look like the milestone they are.",
       startingAt: "$150",
-      media: "service-grad",
       bookingUrl: "",
     },
     {
@@ -73,7 +66,6 @@ export const config = {
       name: "Personal Brand",
       description: "Portraits and lifestyle frames that make people trust you before you speak.",
       startingAt: "",
-      media: "service-brand",
       bookingUrl: "",
     },
     {
@@ -81,7 +73,6 @@ export const config = {
       name: "Social Content Day",
       description: "One focused shoot day, a month of photos and vertical clips ready to post.",
       startingAt: "$450",
-      media: "service-social",
       bookingUrl: "",
     },
     {
@@ -89,7 +80,6 @@ export const config = {
       name: "Campaign Videos",
       description: "Concept to final cut: short films that sell the product and the feeling.",
       startingAt: "$235",
-      media: "service-campaign",
       bookingUrl: "",
     },
     {
@@ -97,7 +87,6 @@ export const config = {
       name: "Real Estate & Property",
       description: "Clean, true-to-life interiors, exteriors and walkthroughs that move listings.",
       startingAt: "",
-      media: "service-property",
       bookingUrl: "",
     },
     {
@@ -105,7 +94,6 @@ export const config = {
       name: "Event Coverage",
       description: "Launches, parties and conferences, covered quietly and delivered fast.",
       startingAt: "$150",
-      media: "service-events",
       bookingUrl: "",
     },
   ] satisfies Service[],
@@ -113,26 +101,34 @@ export const config = {
   workFilters: [
     { id: "all", label: "All" },
     { id: "grad", label: "Grad" },
-    { id: "brand", label: "Brand" },
     { id: "events", label: "Events" },
-    { id: "campaigns", label: "Campaigns" },
-    { id: "property", label: "Property" },
+    { id: "proposals", label: "Proposals" },
   ] as const,
 
-  // Titles are working labels until real photos are added.
+  // Captions only describe what is in the frame. Order here is the order on the page.
   work: [
-    { id: "w1", title: "Class of '26", client: "", category: "grad", media: "grad-01", aspect: "4:5" },
-    { id: "w2", title: "Founder Series", client: "", category: "brand", media: "brand-01", aspect: "3:2" },
-    { id: "w3", title: "Launch Night", client: "", category: "events", media: "events-01", aspect: "9:16" },
-    { id: "w4", title: "Summer Drop", client: "", category: "campaigns", media: "campaign-01", aspect: "3:2" },
-    { id: "w5", title: "Downtown Loft", client: "", category: "property", media: "property-01", aspect: "3:2" },
-    { id: "w6", title: "On the Yard", client: "", category: "grad", media: "grad-02", aspect: "4:5" },
-    { id: "w7", title: "Studio Portraits", client: "", category: "brand", media: "brand-02", aspect: "4:5" },
-    { id: "w8", title: "Behind the Bar", client: "", category: "campaigns", media: "campaign-02", aspect: "9:16" },
-    { id: "w9", title: "Gala Evening", client: "", category: "events", media: "events-02", aspect: "3:2" },
-    { id: "w10", title: "Lake House", client: "", category: "property", media: "property-02", aspect: "4:5" },
-    { id: "w11", title: "Campaign Reel", client: "", category: "campaigns", media: "campaign-reel", aspect: "16:9" },
+    { media: "grad-archway", title: "Grad session at golden hour", category: "grad" },
+    { media: "event-masquerade", title: "Masquerade night", category: "events" },
+    { media: "proposal-question", title: "The question, by candlelight", category: "proposals" },
+    { media: "event-friends", title: "Day party", category: "events" },
+    { media: "grad-mcnair", title: "McNair Hall grad portrait", category: "grad" },
+    { media: "proposal-picnic", title: "Garden picnic proposal", category: "proposals" },
+    { media: "event-cake", title: "Birthday portrait", category: "events" },
+    { media: "grad-night", title: "Night grad session", category: "grad" },
+    { media: "proposal-ring", title: "The ring", category: "proposals" },
+    { media: "event-tailgate", title: "Tailgate", category: "events" },
+    { media: "grad-statue", title: "N.C. A&T grad portrait", category: "grad" },
+    { media: "proposal-yes", title: "After the yes", category: "proposals" },
+    { media: "event-duo", title: "Event portraits", category: "events" },
+    { media: "proposal-garden", title: "Walking in", category: "proposals" },
+    { media: "event-panel", title: "Panel discussion", category: "events" },
   ] satisfies WorkItem[],
+
+  /** Photos on the 3D wall at the top of the page, left to right. */
+  wall: [
+    "event-cake", "grad-night", "proposal-question", "grad-archway", "event-masquerade",
+    "grad-mcnair", "proposal-ring", "event-friends", "grad-statue", "event-duo", "proposal-garden", "event-tailgate",
+  ],
 
   process: [
     { title: "Book", body: "Pick a package and a date online. We confirm details, locations and looks within a day." },
@@ -164,11 +160,6 @@ export const config = {
   ctaHeadline: "Let's make it look like money.",
   legal: "All rights reserved.",
 
-  /**
-   * Hero film. Put the files in `public/film/` and set the paths, e.g. "/film/hero.mp4".
-   * Blank = a type-only hero.
-   */
-  heroVideo: { src: "", poster: "" },
 } as const;
 
 export function bookingHref(url?: string) {

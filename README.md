@@ -21,4 +21,4 @@ npm run build && npm start
 
 **Portfolio and services:** drop photos and videos into `source/work/`, run `npm run build:work`, then reference each file by name (no extension) in `config.work[].media` and `config.services[].media`.
 
-**Hero film:** put an MP4 and a poster image in `public/film/` and set `heroVideo` in `src/config.ts`. Visitors who prefer reduced motion see no film.
+**Top-of-page wall:** the `wall` list in `src/config.ts` picks the photos on the 3D wall. Visitors who prefer reduced motion, or have no WebGL, get a scrollable photo strip instead.
