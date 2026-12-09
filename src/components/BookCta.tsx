@@ -557,7 +557,7 @@ export function BookCta() {
   return (
     <section ref={section} id="book" className="cta" aria-labelledby="cta-title">
       <div className="cta__inner grid12">
-        <p ref={eyebrow} className="t-small t-mute cta__eyebrow">07 — Book</p>
+        <p ref={eyebrow} className="t-small t-mute cta__eyebrow">06 — Book</p>
         <h2 ref={title} id="cta-title" className="t-display cta__title" data-reveal="lines" data-reveal-manual="">
           {h.lead} <span className="t-serif">{h.accent}</span>
         </h2>

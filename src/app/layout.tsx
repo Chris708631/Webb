@@ -34,6 +34,17 @@ export const viewport: Viewport = {
  */
 const BOOT = `(function(){var d=document.documentElement;try{if(!matchMedia("(prefers-reduced-motion: reduce)").matches)d.classList.add("js-motion");if(sessionStorage.getItem("mtm-intro"))d.classList.add("intro-seen")}catch(e){}})()`;
 
+/** Local business details for search engines, read from config. */
+const LD = JSON.stringify({
+  "@context": "https://schema.org",
+  "@type": "ProfessionalService",
+  name: config.brandName,
+  url: `https://${config.domain}`,
+  telephone: config.phone,
+  areaServed: ["Greensboro, NC", "Durham, NC"],
+  sameAs: [config.instagram],
+}).replace(/</g, "\\u003c");
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
@@ -44,6 +55,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     >
       <head>
         <InlineScript html={BOOT} />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: LD }} />
         {/* the hero still is the first thing on screen: fetch the right crop early */}
         <link rel="preload" as="image" type="image/avif" imageSrcSet={heroSrcSet(hero.desktop, "avif")} imageSizes="100vw" media="(min-aspect-ratio: 4/5)" fetchPriority="high" />
         <link rel="preload" as="image" type="image/avif" imageSrcSet={heroSrcSet(hero.mobile, "avif")} imageSizes="100vw" media="(max-aspect-ratio: 4/5)" fetchPriority="high" />

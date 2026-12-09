@@ -294,7 +294,7 @@ export function Work() {
                     aria-haspopup="dialog"
                   >
                     <div className="reel__frame">
-                      <Media name={w.media} alt={`${w.title} — ${w.client}`} sizes="(max-width: 767px) 80vw, 50vw" playOnHover />
+                      <Media name={w.media} alt={[w.title, w.client].filter(Boolean).join(" — ")} sizes="(max-width: 767px) 80vw, 50vw" playOnHover />
                     </div>
                     <div className="reel__meta t-small">
                       <span className="reel__idx t-mute">{String(i + 1).padStart(2, "0")}</span>
@@ -388,13 +388,13 @@ function Lightbox({ items, start, from, onClose }: { items: WorkItem[]; start: n
   }, [close, go]);
 
   return (
-    <div ref={root} className="lb" role="dialog" aria-modal="true" aria-label={`${item.title} — ${item.client}`} data-theme="dark" onClick={(e) => e.target === e.currentTarget && close()}>
+    <div ref={root} className="lb" role="dialog" aria-modal="true" aria-label={[item.title, item.client].filter(Boolean).join(" — ")} data-theme="dark" onClick={(e) => e.target === e.currentTarget && close()}>
       <div ref={fig} className="lb__fig" style={{ ["--ar" as string]: ar }}>
-        <Media name={item.media} alt={`${item.title} — ${item.client}`} sizes="90vw" fit="cover" />
+        <Media name={item.media} alt={[item.title, item.client].filter(Boolean).join(" — ")} sizes="90vw" fit="cover" />
       </div>
       <div className="lb__bar lb__ui t-small">
         <span>{item.title}</span>
-        <span className="t-mute">{item.client} · {CATEGORY_LABEL[item.category]}</span>
+        <span className="t-mute">{[item.client, CATEGORY_LABEL[item.category]].filter(Boolean).join(" · ")}</span>
         <span className="t-mute">{String(index + 1).padStart(2, "0")} / {String(items.length).padStart(2, "0")}</span>
       </div>
       <button ref={closeBtn} className="lb__close lb__ui t-small" onClick={close}>Close</button>

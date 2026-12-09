@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
+    "start": "npx --yes serve out",
+    "deploy": "next build && npx --yes wrangler deploy",
     "lint": "tsc --noEmit",
     "placeholders": "node scripts/generate-placeholders.mjs",
     "build:hero": "bash scripts/build-hero.sh",

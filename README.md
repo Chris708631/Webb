@@ -1,7 +1,7 @@
 # Money Trees Media — website
 
 Portfolio and booking site for a photo & video studio in Greensboro, Durham and the Triangle.
-Next.js (App Router) + TypeScript + Tailwind v4, GSAP (ScrollTrigger, SplitText), Lenis, OGL, sharp. Deploys to Vercel as a static page.
+Next.js (App Router) + TypeScript + Tailwind v4, GSAP (ScrollTrigger, SplitText), Lenis, OGL, sharp. Builds to static files in `out/`, hosted on Cloudflare (`npm run deploy`, settings in `wrangler.jsonc`).
 
 ```bash
 npm install
@@ -42,7 +42,7 @@ Every Book button uses `config.bookingUrl` (per-service overrides in `services[]
 3. Reference files by name (no extension) in `config.work[].media` and `config.services[].media`. Videos play muted on hover in the reel.
 
 ### Placeholders
-`npm run placeholders` regenerates the code-rendered hero stills (`source/hero/camera-16x9.png` and `camera-9x16.png`: a graphite camera on ink with a soft rim light) and the gray labelled work frames; run `npm run build:hero` afterwards. `--only=hero|work` limits it, and it never overwrites existing files unless you pass `--force`. Raw `source/` media is git-ignored; processed output in `public/` is committed so Vercel can serve it.
+`npm run placeholders` regenerates the code-rendered hero stills (`source/hero/camera-16x9.png` and `camera-9x16.png`: a graphite camera on ink with a soft rim light) and the gray labelled work frames; run `npm run build:hero` afterwards. `--only=hero|work` limits it, and it never overwrites existing files unless you pass `--force`. Raw `source/` media is git-ignored; processed output in `public/` is committed so the host can serve it.
 
 ## Motion & performance notes
 - Landing: a 200vh pin. The loader (ink, bone counter + hairline, never longer than 1.8 s, skipped on repeat visits in the session) and the camera emerging from black are an inline script + CSS keyframes, so they never wait for React to hydrate. On scroll the headline exits, a graphite iris (bone seams and rim) closes on the lens and opens with a flash onto the dark portfolio panel. "Skip intro" jumps straight there and focuses it.

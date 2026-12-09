@@ -48,10 +48,10 @@ export const config = {
     green: "#1F4D3A",
   },
 
-  instagram: "https://instagram.com/TODO_handle", // TODO: real Instagram URL
-  instagramHandle: "@TODO_handle", // TODO
+  instagram: "https://www.instagram.com/moneytreesmedia",
+  instagramHandle: "@moneytreesmedia",
   email: "hello@moneytrees.media", // TODO: confirm inbox
-  phone: "+1 (336) 000-0000", // TODO
+  phone: "+1 (919) 907-9087",
 
   serviceArea: "Greensboro · Durham · The Triangle",
   eyebrow: "PHOTO & VIDEO STUDIO · GREENSBORO · DURHAM",
@@ -75,7 +75,7 @@ export const config = {
       id: "grad",
       name: "Grad Season",
       description: "Cap, gown and campus portraits that look like the milestone they are.",
-      startingAt: "",
+      startingAt: "$150",
       media: "service-grad",
       bookingUrl: "",
     },
@@ -91,7 +91,7 @@ export const config = {
       id: "social",
       name: "Social Content Day",
       description: "One focused shoot day, a month of photos and vertical clips ready to post.",
-      startingAt: "",
+      startingAt: "$450",
       media: "service-social",
       bookingUrl: "",
     },
@@ -99,7 +99,7 @@ export const config = {
       id: "campaign",
       name: "Campaign Videos",
       description: "Concept to final cut: short films that sell the product and the feeling.",
-      startingAt: "",
+      startingAt: "$235",
       media: "service-campaign",
       bookingUrl: "",
     },
@@ -115,7 +115,7 @@ export const config = {
       id: "events",
       name: "Event Coverage",
       description: "Launches, parties and conferences, covered quietly and delivered fast.",
-      startingAt: "",
+      startingAt: "$150",
       media: "service-events",
       bookingUrl: "",
     },
@@ -130,19 +130,19 @@ export const config = {
     { id: "property", label: "Property" },
   ] as const,
 
-  // TODO: replace with real projects (titles, clients, media file names)
+  // Titles are working labels until real photos are added.
   work: [
-    { id: "w1", title: "Class of '26", client: "TODO Client", category: "grad", media: "grad-01", aspect: "4:5" },
-    { id: "w2", title: "Founder Series", client: "TODO Client", category: "brand", media: "brand-01", aspect: "3:2" },
-    { id: "w3", title: "Launch Night", client: "TODO Client", category: "events", media: "events-01", aspect: "9:16" },
-    { id: "w4", title: "Summer Drop", client: "TODO Client", category: "campaigns", media: "campaign-01", aspect: "3:2" },
-    { id: "w5", title: "Downtown Loft", client: "TODO Client", category: "property", media: "property-01", aspect: "3:2" },
-    { id: "w6", title: "On the Yard", client: "TODO Client", category: "grad", media: "grad-02", aspect: "4:5" },
-    { id: "w7", title: "Studio Portraits", client: "TODO Client", category: "brand", media: "brand-02", aspect: "4:5" },
-    { id: "w8", title: "Behind the Bar", client: "TODO Client", category: "campaigns", media: "campaign-02", aspect: "9:16" },
-    { id: "w9", title: "Gala Evening", client: "TODO Client", category: "events", media: "events-02", aspect: "3:2" },
-    { id: "w10", title: "Lake House", client: "TODO Client", category: "property", media: "property-02", aspect: "4:5" },
-    { id: "w11", title: "Campaign Reel", client: "TODO Client", category: "campaigns", media: "campaign-reel", aspect: "16:9" },
+    { id: "w1", title: "Class of '26", client: "", category: "grad", media: "grad-01", aspect: "4:5" },
+    { id: "w2", title: "Founder Series", client: "", category: "brand", media: "brand-01", aspect: "3:2" },
+    { id: "w3", title: "Launch Night", client: "", category: "events", media: "events-01", aspect: "9:16" },
+    { id: "w4", title: "Summer Drop", client: "", category: "campaigns", media: "campaign-01", aspect: "3:2" },
+    { id: "w5", title: "Downtown Loft", client: "", category: "property", media: "property-01", aspect: "3:2" },
+    { id: "w6", title: "On the Yard", client: "", category: "grad", media: "grad-02", aspect: "4:5" },
+    { id: "w7", title: "Studio Portraits", client: "", category: "brand", media: "brand-02", aspect: "4:5" },
+    { id: "w8", title: "Behind the Bar", client: "", category: "campaigns", media: "campaign-02", aspect: "9:16" },
+    { id: "w9", title: "Gala Evening", client: "", category: "events", media: "events-02", aspect: "3:2" },
+    { id: "w10", title: "Lake House", client: "", category: "property", media: "property-02", aspect: "4:5" },
+    { id: "w11", title: "Campaign Reel", client: "", category: "campaigns", media: "campaign-reel", aspect: "16:9" },
   ] satisfies WorkItem[],
 
   process: [
@@ -151,29 +151,26 @@ export const config = {
     { title: "Deliver", body: "Edited, color-graded work in a private gallery, sized for every platform you post on." },
   ],
 
-  // TODO: real client and partner names
-  clients: ["TODO Client", "Partner Name", "Brand Co.", "Studio Name", "Local Co.", "Agency Name", "Venue Name", "Realty Group"],
+  // Add real names only. The section is hidden while this and testimonials are empty.
+  clients: [] as string[],
 
-  // TODO: real testimonials
-  testimonials: [
-    { quote: "Placeholder testimonial. The photos made our launch look like a national brand.", name: "Client Name", role: "Founder, Company" },
-    { quote: "Placeholder testimonial. Fast, calm on set, and the edits came back better than the brief.", name: "Client Name", role: "Marketing Lead, Company" },
-    { quote: "Placeholder testimonial. Every frame looked expensive. We booked again the same week.", name: "Client Name", role: "Graduate, Class of '26" },
-  ] satisfies Testimonial[],
+  // Add real, permitted quotes only.
+  testimonials: [] as Testimonial[],
 
   about: {
-    // TODO: real studio bio
     title: ["WE GROW", "THE BRAND."],
     accent: "the camera is how",
-    body: "Placeholder bio. Money Trees Media is a photo and video studio working across Greensboro, Durham and the Triangle. We shoot people, products and places for brands that want to look like they already made it.",
+    body: "Money Trees Media started in October 2023. We shoot photo and video for graduates, students and local businesses across Greensboro, Durham and the Triangle.",
   },
 
-  // TODO: real FAQ
+  // Answers follow the published booking policies. Keep them in step.
   faq: [
-    { q: "How far ahead should I book?", a: "Placeholder answer. Two to three weeks for most shoots; grad season fills up early, so book in March or April." },
-    { q: "Do you travel outside the Triangle?", a: "Placeholder answer. Yes. Greensboro, Durham and the Triangle are home base; travel beyond is quoted per shoot." },
-    { q: "How fast do I get my photos?", a: "Placeholder answer. Sneak peeks within 48 hours, the full gallery within 7 to 10 days." },
-    { q: "Can I use the images commercially?", a: "Placeholder answer. Brand and campaign packages include commercial usage. Personal sessions include personal use." },
+    { q: "How do I confirm a booking?", a: "A non-refundable deposit of 50% (or another agreed amount) is due before the shoot, and the rest on the day. A booking is not confirmed until the deposit is received." },
+    { q: "Can I reschedule?", a: "Yes, free with written notice at least 96 hours before your start time. Later requests may be declined or charged a fee. No-shows forfeit all payments." },
+    { q: "How fast do I get my files?", a: "Photos usually take 2 to 3 business days and video 6 to 7 business days. These are estimates." },
+    { q: "Do you charge for travel?", a: "Travel within 20 miles of our base is free. Beyond that it is $0.70 per mile, round trip." },
+    { q: "Can I use the work commercially?", a: "Standard bookings include a personal-use license. Commercial use needs written authorization and an added licensing fee. Money Trees Media keeps the copyright and may use the work professionally." },
+    { q: "Can I bring guests?", a: "Up to 3 guests per shoot, unless more are approved in writing." },
   ],
 
   ctaHeadline: { lead: "LET'S MAKE IT", accent: "look like money" },

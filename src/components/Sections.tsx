@@ -76,7 +76,7 @@ export function Proof() {
   const t = config.testimonials;
 
   useEffect(() => {
-    if (paused || prefersReducedMotion()) return;
+    if (paused || t.length < 2 || prefersReducedMotion()) return;
     const id = setInterval(() => setI((n) => (n + 1) % t.length), 6500);
     return () => clearInterval(id);
   }, [paused, t.length]);
@@ -90,10 +90,12 @@ export function Proof() {
   }, [i]);
 
   const names = [...config.clients, ...config.clients];
+  // never show an empty or made-up proof block
+  if (!t.length && !config.clients.length) return null;
   return (
     <section className="section proof" aria-labelledby="proof-title">
       <div className="grid12">
-        <p className="t-small t-mute proof__eyebrow" data-reveal="fade">05 — Trusted by</p>
+        <p className="t-small t-mute proof__eyebrow" data-reveal="fade">Trusted by</p>
         <h2 id="proof-title" className="sr-only">Clients and testimonials</h2>
       </div>
       <p className="sr-only">Clients and partners: {config.clients.join(", ")}</p>
@@ -136,7 +138,7 @@ export function Faq() {
   return (
     <section id="faq" className="section faq" aria-labelledby="faq-title">
       <div className="grid12">
-        <p className="t-small t-mute faq__eyebrow" data-reveal="fade">06 — FAQ</p>
+        <p className="t-small t-mute faq__eyebrow" data-reveal="fade">05 — FAQ</p>
         <h2 id="faq-title" className="t-display h-md faq__title" data-reveal="lines">
           Good <span className="t-serif">questions</span>
         </h2>

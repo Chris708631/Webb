@@ -572,3 +572,8 @@ html:not(.js-motion) .hero__panel { position: relative; inset: auto; visibility:
   .footer__col--end { align-items: flex-start; }
   .footer__legal p { grid-column: 1 / -1; text-align: left; }
 }
+
+/* phones: a full row each, so long handles and addresses never break mid-word */
+@media (max-width: 599px) {
+  .footer__top .footer__col { grid-column: 1 / -1; }
+}
