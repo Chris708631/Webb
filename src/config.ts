@@ -41,25 +41,14 @@ export const config = {
   domain: "moneytrees.media",
   bookingUrl: "https://moneytreesmedia.setmore.com",
 
-  /** Site palette. `bone` is the page background (layout.tsx sets --bone from it); it never comes from the hero. */
-  colors: {
-    bone: "#ECEAE6",
-    ink: "#0B0B0A",
-    green: "#1F4D3A",
-  },
-
   instagram: "https://www.instagram.com/moneytreesmedia",
   instagramHandle: "@moneytreesmedia",
   email: "hello@moneytrees.media", // TODO: confirm inbox
   phone: "+1 (919) 907-9087",
 
-  serviceArea: "Greensboro · Durham · The Triangle",
-  eyebrow: "PHOTO & VIDEO STUDIO · GREENSBORO · DURHAM",
-  headline: ["MAKE IT", "LOOK LIKE", "MONEY"],
-  /** Small caption that fades in beside the lens as you scroll. */
-  heroCaption: "Shot on intention.",
-  /** Small text button in the hero that jumps past the intro to the portfolio. */
-  heroSkip: "Skip intro",
+  serviceArea: "Greensboro, Durham and the Triangle",
+  eyebrow: "Photo and video studio in Greensboro and Durham",
+  headline: ["Make it", "look like", "money"],
   metaDescription:
     "Money Trees Media is a photo and video studio in Greensboro, Durham and the Triangle. Grad sessions, personal brand, social content, campaign video, real estate and events.",
 
@@ -158,8 +147,7 @@ export const config = {
   testimonials: [] as Testimonial[],
 
   about: {
-    title: ["WE GROW", "THE BRAND."],
-    accent: "the camera is how",
+    title: "We grow the brand. The camera is how.",
     body: "Money Trees Media started in October 2023. We shoot photo and video for graduates, students and local businesses across Greensboro, Durham and the Triangle.",
   },
 
@@ -173,81 +161,15 @@ export const config = {
     { q: "Can I bring guests?", a: "Up to 3 guests per shoot, unless more are approved in writing." },
   ],
 
-  ctaHeadline: { lead: "LET'S MAKE IT", accent: "look like money" },
+  ctaHeadline: "Let's make it look like money.",
   legal: "All rights reserved.",
 
   /**
-   * HERO: written automatically by `npm run build:hero` (strict JSON between the markers).
-   * `background` is sampled from the still's corners and colours the hero section only.
-   * The script keeps `lens` (where the iris closes, as 0..1 of each still) so you can edit it by hand.
-   * @hero-start
+   * Hero film. Put the files in `public/film/` and set the paths, e.g. "/film/hero.mp4".
+   * Blank = a type-only hero.
    */
-  hero: {
-    "version": "mx7t10ia",
-    "background": "#0C0C0B",
-    "desktop": {
-      "width": 2560,
-      "height": 1440,
-      "widths": [
-        1280,
-        1920,
-        2560
-      ],
-      "path": "/hero/mx7t10ia/desktop",
-      "blur": "data:image/webp;base64,UklGRjwAAABXRUJQVlA4IDAAAAAwAwCdASoYAA4APu1kqU2ppaQiMAgBMB2JaQAAetHPamAAAP7woaC+dx1uEM6hAAA=",
-      "lens": {
-        "x": 0.64,
-        "y": 0.5
-      }
-    },
-    "mobile": {
-      "width": 1080,
-      "height": 1920,
-      "widths": [
-        720,
-        1080
-      ],
-      "path": "/hero/mx7t10ia/mobile",
-      "blur": "data:image/webp;base64,UklGRlAAAABXRUJQVlA4IEQAAACQAwCdASoYACsAPu1sqk8ppiOiMBVYATAdiWkAACnAH++EonXYAP7wnjw5bUra2YgaHkGCwJ5TNduWPbg6EJn+OQAAAA==",
-      "lens": {
-        "x": 0.5,
-        "y": 0.6
-      }
-    },
-    "video": null
-  },
-  /** @hero-end */
+  heroVideo: { src: "", poster: "" },
 } as const;
-
-export type HeroStill = {
-  /** largest exported width/height (the intrinsic size of the still) */
-  width: number;
-  height: number;
-  /** exported widths; files are `${path}-${w}.avif` / `.webp` */
-  widths: number[];
-  path: string;
-  /** tiny blurred placeholder (data URI) */
-  blur: string;
-  /** Lens centre in the still, 0..1 of its width/height: the shutter iris closes onto this point. Check by hand after changing the still. */
-  lens: { x: number; y: number };
-};
-
-export type HeroConfig = {
-  version: string;
-  /** hero section background only (never the site palette) */
-  background: string;
-  desktop: HeroStill;
-  mobile: HeroStill;
-  /** optional emerge clip, played once on load (poster = the still) */
-  video: null | { desktop: { mp4: string; webm: string }; mobile: { mp4: string; webm: string } };
-};
-
-export const hero = config.hero as unknown as HeroConfig;
-
-/** srcset for one format of a hero still */
-export function heroSrcSet(s: HeroStill, ext: "avif" | "webp") {
-  return s.widths.map((w) => `${s.path}-${w}.${ext} ${w}w`).join(", ");
-}
 
 export function bookingHref(url?: string) {
   return url && url.length ? url : config.bookingUrl;
